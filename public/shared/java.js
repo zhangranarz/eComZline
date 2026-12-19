@@ -433,17 +433,33 @@ function collect(list, callees, calls, edges, from, toLayer) {
   return added;
 }
 
+// The class of a handler's name: "GetPaymentCommand" is the class; "verifyHandler" is the name of the bean of VerifyHandler.
+// '' for what cannot be a class name.
+function handlerClass(name) {
+  const last = String(name || '').split('.').pop().trim();
+  return /^[A-Za-z_$][\w$]*$/.test(last) ? last[0].toUpperCase() + last.slice(1) : '';
+}
+
+// Of a method's handlers (see methodHandlers), the one that names its Command: @CommandHandler, else @MultipartHandler.
+function mainHandler(handlers) {
+  return ['Command', 'Multipart'].map(k => (handlers || []).find(h => h.kind === k && handlerClass(h.handler))).find(Boolean) || null;
+}
+
 // The Command named by a method's @CommandHandler(command = "SubmitApiCommand", validator = "…")
-// (or @CommandHandler("SubmitApiCommand")), read from the annotations above it.
-// Returns { command, validator, line } (line: where the annotation starts) or null.
-function commandHandlerOf(src, method) {
+// (or @CommandHandler("SubmitApiCommand")), else by its @MultipartHandler(handler = "verifyHandler"), read from the
+// annotations above it. listed: its handler in the Controller list, for a name this file alone does not tell (a constant).
+// Returns { kind, name, command, validator, line } (name: as written; command: its class; line: where the annotation starts) or null.
+function commandHandlerOf(src, method, listed = null) {
   const head = stripComments(src).split(/\r?\n/).slice(method.startLine - 1, method.declLine).join('\n');
-  const m = head.match(/@(?:[\w.]+\.)?CommandHandler\s*\(([\s\S]*?)\)/);
+  const m = head.match(/@(?:[\w.]+\.)?(Command)Handler\s*\(([\s\S]*?)\)/) || head.match(/@(?:[\w.]+\.)?(Multipart)Handler\s*\(([\s\S]*?)\)/);
   if (!m) return null;
-  const attr = name => (m[1].match(new RegExp(`\\b${name}\\s*=\\s*"([^"]+)"`)) || [])[1] || null;
-  const command = attr('command') || (m[1].match(/^\s*"([^"]+)"/) || [])[1] || null;
+  const [, kind, args] = m;
+  const attr = name => { const a = args.match(new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]+)"|([\\w$.]+)\\s*\\.\\s*class\\b)`)); return a ? a[1] || a[2].split('.').pop() : null; };
+  const same = listed && listed.kind === kind ? listed : null;
+  const name = attr(kind === 'Command' ? 'command' : 'handler') || (args.match(/^\s*"([^"]+)"/) || [])[1] || (args.match(/^\s*([\w$.]+)\s*\.\s*class\b/) || [])[1] || (same && same.handler);
+  const command = handlerClass(name);
   const line = method.startLine + head.slice(0, m.index).split('\n').length - 1;
-  return command ? { command, validator: attr('validator'), line } : null;
+  return command ? { kind, name, command, validator: attr('validator') || (same && same.validator) || null, line } : null;
 }
 
 // The handler annotations of a file's methods, @CommandHandler(command = "GetPaymentCommand", validator = "…"),
@@ -501,7 +517,7 @@ function methodHandlers(src, constant = () => null) {
 // commandFrom ('controller' or 'endpoint': the file those lines are in), validatorCallLines and
 // builderCallLines ({ endpoint[], controller[] }) }.
 function traceFlows({ endpoint: endpointSrc = null, api: apiSrc = null, controller: controllerSrc = null,
-  command: commandSrc = null, validator: validatorSrc = null, builder: builderSrc = null, apiPath = '', endpointRows = [] } = {}) {
+  command: commandSrc = null, validator: validatorSrc = null, builder: builderSrc = null, apiPath = '', endpointRows = [], handlerOf = () => null } = {}) {
   const classes = {
     endpoint: endpointSrc && typeName(endpointSrc),
     api: apiSrc && typeName(apiSrc),
@@ -587,10 +603,10 @@ function traceFlows({ endpoint: endpointSrc = null, api: apiSrc = null, controll
       }
       if (k === 'controller') ctlTargets = found;
     }
-    // The Command named by the Controller method's @CommandHandler, if it has one.
+    // The Command named by the Controller method's @CommandHandler or @MultipartHandler, if it has one.
     if (controllerSrc) {
       for (const m of ctlTargets) {
-        const h = commandHandlerOf(controllerSrc, m);
+        const h = commandHandlerOf(controllerSrc, m, handlerOf(m.name));
         if (h) { row.commandHandler = { ...h, method: m.name, declLine: m.declLine, startLine: m.startLine }; break; }
       }
     }
@@ -896,7 +912,7 @@ function componentTypes(src, constant = () => null) {
   });
 }
 
-const api = { analyse, findEndpoints, findMethods, declaredMethods, traceFlows, commandHandlerOf, methodHandlers, routeUriTest, findRouteSections, findRouteLines, matchEndpoints, pathRank, searchIndex, findApiFiles, mappedTypes, joinPaths, constantFields, typeAt, splitTop, textOf, findClass, findClassForBean, normaliseApi, stripComments, componentTypes };
+const api = { analyse, findEndpoints, findMethods, declaredMethods, traceFlows, commandHandlerOf, methodHandlers, handlerClass, mainHandler, routeUriTest, findRouteSections, findRouteLines, matchEndpoints, pathRank, searchIndex, findApiFiles, mappedTypes, joinPaths, constantFields, typeAt, splitTop, textOf, findClass, findClassForBean, normaliseApi, stripComments, componentTypes };
 if (typeof module === 'object' && module.exports) module.exports = api;
 else window.eComZJava = api;
 })();

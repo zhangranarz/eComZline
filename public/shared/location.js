@@ -138,6 +138,16 @@
     return [...(i >= 0 ? segs.slice(0, i) : segs), 'processing', 'impl'].join('/');
   }
 
+  // The file of a Controller's handler class (a Command) among the files: the one in the Controller's usual Command folder
+  // (commandPathFrom), else the only one of that name, tests left out: { file } | { several: [files] } | null.
+  function handlerFile(files, controllerFilePath, className) {
+    const usual = `${commandPathFrom(controllerFilePath)}/${className}.java`;
+    const all = files.filter(p => p === usual || p === `${className}.java` || p.endsWith(`/${className}.java`));
+    if (all.includes(usual)) return { file: usual };
+    const hits = all.filter(p => !isTestFile(p));
+    return hits.length === 1 ? { file: hits[0] } : hits.length ? { several: hits } : null;
+  }
+
   // The REST URL listing every file under a folder (all levels), first page. where: { project, repo, ref, folder }.
   // Bitbucket Server: /files (paths relative to the folder); Cloud: /src with max_depth (full paths).
   function fileListUrl(where, cfg) {
@@ -401,7 +411,7 @@
 
   const api = {
     resolveLocation, buildFileUrl, commandPathFrom, loginCheckUrl, responseProblem, isCloud, LocationError,
-    hasWildcard, globToRegExp, folderListUrl, parseFolderListing, javaPathFor, javaFinder, fileListUrl, parseFileList, filesInFolders, helperFolders, isTestFile, templateName, templateFinder,
+    hasWildcard, globToRegExp, folderListUrl, parseFolderListing, javaPathFor, javaFinder, handlerFile, fileListUrl, parseFileList, filesInFolders, helperFolders, isTestFile, templateName, templateFinder,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else window.eComZLocation = api;

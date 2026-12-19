@@ -1911,3 +1911,28 @@ test('the API and Controller files of an Endpoint method, from the Repository li
   assert.deepStrictEqual(find([A], [C], 'PaymentEndpoint', ['other']), [null, null]);
   assert.deepStrictEqual(find([], []), [null, null]);
 });
+
+test('the Command of a Controller method: its handler, and the file of the handler class', () => {
+  const { handlerClass, mainHandler } = require('../public/shared/java');
+  const { handlerFile } = require('../public/shared/location');
+  assert.deepStrictEqual(['GetPaymentCommand', 'verifyHandler', 'com.acme.XCommand', '', 'no name'].map(handlerClass), ['GetPaymentCommand', 'VerifyHandler', 'XCommand', '', '']);
+  const multi = { kind: 'Multipart', handler: 'verifyHandler', more: [] }, cmd = { kind: 'Command', handler: 'ACommand', more: [] };
+  assert.strictEqual(mainHandler([multi, cmd]), cmd);
+  assert.strictEqual(mainHandler([multi]), multi);
+  assert.strictEqual(mainHandler([{ kind: 'Event', handler: 'x', more: [] }]), null);
+
+  const src = 'class C {\n  @MultipartHandler(handler="verifyHandler", type=MultipartTypes.HAS_UPLOAD)\n  void a() { }\n  @CommandHandler(command = Names.PAY, validator = PayValidator.class)\n  void b() { }\n  @CommandHandler(command = PayCommand.class)\n  void c() { }\n}';
+  const of = (i, listed) => { const h = commandHandlerOf(src, findMethods(src)[i], listed); return h && [h.kind, h.name, h.command, h.validator, h.line]; };
+  assert.deepStrictEqual(of(0), ['Multipart', 'verifyHandler', 'VerifyHandler', null, 2]);
+  assert.strictEqual(of(1), null);  // a constant: from the Controller list
+  assert.deepStrictEqual(of(1, { kind: 'Command', handler: 'PayCommand' }), ['Command', 'PayCommand', 'PayCommand', 'PayValidator', 4]);
+  assert.deepStrictEqual(of(2), ['Command', 'PayCommand', 'PayCommand', null, 6]);
+
+  const ctl = 'svc/src/main/java/com/api/v1/PayController.java';
+  const usual = 'svc/src/main/java/com/processing/impl/PayCommand.java', other = 'core/src/main/java/com/cmd/PayCommand.java', third = 'x/src/main/java/a/PayCommand.java';
+  const fake = 'svc/src/test/java/com/cmd/PayCommand.java';
+  assert.deepStrictEqual(handlerFile([other, usual, fake], ctl, 'PayCommand'), { file: usual });
+  assert.deepStrictEqual(handlerFile([other, fake], ctl, 'PayCommand'), { file: other });
+  assert.deepStrictEqual(handlerFile([other, third], ctl, 'PayCommand'), { several: [other, third] });
+  assert.strictEqual(handlerFile(['core/src/main/java/com/cmd/MyPayCommand.java', fake], ctl, 'PayCommand'), null);
+});

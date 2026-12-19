@@ -1154,8 +1154,24 @@ const rmIndexes = baseUrl => savedIndexes('ecomzline.' + rmIndexKey(baseUrl, '',
 // without overridden ones: Find Endpoint and Pull use them to fill the APIController box. Files are named as in shared/family.js.
 const methodIndexKey = (prefix, baseUrl, project, repo) => prefix + epIndexKey(baseUrl, project, repo).slice(2);
 function saveMethodIndex(prefix, scan, rows) {
+  // The Controller's handlers, with the file of the class of the one that names the Command (commandFile).
+  const files = new Map();
+  const fileOf = (file, cls) => {
+    const key = `${file} ${cls}`;
+    if (!files.has(key)) files.set(key, Loc.handlerFile(byName.get(`${cls}.java`) || [], file, cls));
+    const hit = files.get(key);
+    return hit && hit.file ? { commandFile: hit.file } : hit ? { commandSeveral: hit.several.slice(0, 8) } : {};
+  };
+  const byName = new Map();
+  for (const p of prefix === 'cf' ? scan.names : []) if (p.endsWith('.java')) { const n = p.split('/').pop(); byName.set(n, [...(byName.get(n) || []), p]); }
+  const handlersOf = r => {
+    const main = Java.mainHandler(r.handlers);
+    if (!main) return { handler: null };
+    const validator = (main.more.find(([k]) => k === 'validator') || [])[1];
+    return { handler: { kind: main.kind, handler: main.handler, validator }, ...fileOf(r.file, Java.handlerClass(main.handler)) };
+  };
   const data = { project: scan.project, repo: scan.repo, scanned: scan.folder, at: Date.now(),
-    rows: rows.filter(r => !r.overridden).map(({ type, name, line, file, supers }) => ({ type, name, line, file, supers })) };
+    rows: rows.filter(r => !r.overridden).map(r => ({ type: r.type, name: r.name, line: r.line, file: r.file, supers: r.supers, ...(prefix === 'cf' ? handlersOf(r) : {}) })) };
   return saveIndex(methodIndexKey(prefix, scan.cfg.baseUrl, scan.project, scan.repo), data);
 }
 // The rows of one of these lists for a family: those of its repositories, else of every other one; each with
@@ -1163,7 +1179,7 @@ function saveMethodIndex(prefix, scan, rows) {
 function methodRows(prefix, family) {
   const indexes = savedIndexes('ecomzline.' + methodIndexKey(prefix, $('conn-url').value, '', '').slice(0, -1));
   if (!indexes.length) return null;
-  const rows = indexes.flatMap(ix => ix.rows.map(x => { const w = Family.locate(x.file, ix); return { ...x, file: w.path, project: w.project, repo: w.repo, level: levelIn(family, w) }; }));
+  const rows = indexes.flatMap(ix => ix.rows.map(x => { const w = Family.locate(x.file, ix); return { ...x, file: w.path, project: w.project, repo: w.repo, level: levelIn(family, w), ...(x.commandFile ? { command: Family.locate(x.commandFile, ix) } : {}) }; }));
   return { mine: rows.filter(x => x.level < family.length), others: rows.filter(x => x.level >= family.length) };
 }
 
@@ -2199,8 +2215,64 @@ function fillFromLists(names, endpoint, sureOnly = false) {
   };
 }
 
-// For Find Endpoint: the line about the API and Controller Files. m: the Endpoint's row.
+// The rows of the Controller list for a Controller file, at: { project, repo, path }.
+function controllerRows(at) {
+  const list = at && methodRows('cf', familyFor(at));
+  return list ? [...list.mine, ...list.others].filter(r => r.file === at.path && Family.sameRepo(r, at)) : [];
+}
+// A method's handler in the Controller list, for Java.traceFlows.
+function listedHandlers(at) {
+  const rows = controllerRows(at);
+  return name => (rows.find(r => r.name === name && r.handler) || {}).handler || null;
+}
+
+// Puts a Java file in the Command box. at: { project, repo, path }.
+function fillCommandBox(at) {
+  const box = parts.find(p => p.key === 'command');
+  const segs = at.path.split('/');
+  box.$('project').value = at.project;
+  box.$('repo').value = at.repo;
+  box.files[0].name.value = segs.pop().replace(/\.java$/i, '');
+  box.$('path').value = segs.join('/');
+  box.files[0].ext.value = '.java';
+  box.files[0].extSelect.value = '.java';
+  box.files[0].ext.hidden = true;
+  box.refresh();
+  rememberFilled(box, box.files);
+}
+
+// For Find Endpoint: the empty Command box, from the Handler of the API Method in the Controller list, for the Controller
+// File in the APIController box. Returns a line of HTML, or ''.
+function fillCommand(names) {
+  const box = parts.find(p => p.key === 'command');
+  if (box.files[0].name.value.trim() || box.files[0].url.value.trim()) return '';
+  const controller = parts.find(p => p.key === 'apictl').fileUrls().find(c => c.key === 'controller');
+  if (!controller) return '';
+  let at;
+  try { at = Loc.resolveLocation(controller.url, controller.part.cfg(connection())); } catch { return ''; }
+  const rows = controllerRows(at).filter(r => names.includes(r.name));
+  if (!rows.length) return '';
+  const line = html => `<div class="find-route">Command: ${html}</div>`;
+  if (rows.every(r => r.handler === undefined)) return line('the saved Controller list has no handlers yet. Scan the repository in the <a href="#" data-tab="repo">Repository</a> tab once more to fill the Command box too.');
+  const row = rows.find(r => r.command) || rows.find(r => r.handler);
+  if (!row) return line(`nothing filled in: <code>${esc(rows[0].name)}()</code> in <code>${esc(at.path.split('/').pop())}</code> has no @CommandHandler or @MultipartHandler.`);
+  const named = `@${row.handler.kind}Handler of ${esc(row.name)}() in <code>${esc(at.path.split('/').pop())}</code>`;
+  const cls = esc(Java.handlerClass(row.handler.handler));
+  if (!row.command) {
+    return line(row.commandSeveral
+      ? `${row.commandSeveral.length} files are named <code>${cls}.java</code> (${named}), so none was chosen: ${row.commandSeveral.map(p => `<code>${esc(plainPath(p))}</code>`).join(', ')}.`
+      : `<code>${cls}.java</code> (${named}) is not in the scanned repository.`);
+  }
+  fillCommandBox(row.command);
+  return line(`<code>${cls}.java</code> filled in from the Controller list, by the ${named}${Family.sameRepo(row.command, at) ? '' : `; in ${esc(row.command.repo)}`}.`);
+}
+
+// For Find Endpoint: the lines about the API and Controller Files, and the Command. m: the Endpoint's row.
 function applyApiFiles(names, m) {
+  const api = applyApiLists(names, m);
+  return api + fillCommand(names);
+}
+function applyApiLists(names, m) {
   const r = fillFromLists([...new Set(names)], m);
   if (r.noList) return '<div class="find-route">APIController: no API File or Controller list yet. Scan the repository in the <a href="#" data-tab="repo">Repository</a> tab to fill the APIController box too.</div>';
   return r.html ? `<div class="find-route">${r.html}</div>` : '';
@@ -2497,47 +2569,44 @@ $('form').addEventListener('submit', async e => {
     const notes = [refNote && refNote.html, ctlNote].filter(Boolean).map(h => `<div class="find-route">${h}</div>`).join('');
     if (notes) showFindResult((said ? $('find-ep-result').querySelector('.find-body').innerHTML : '') + notes, !!(refNote && refNote.bad));
 
-    // Second round: the Command classes named by the Controller methods' @CommandHandler, in the
-    // Controller's project and repository, folder = Controller folder - last "api" + processing/impl.
+    // Second round: the Command classes named by the Controller methods' @CommandHandler or @MultipartHandler. Each is
+    // looked for as the file in the Command box, the file in the Controller list, in the Controller's project and
+    // repository in the folder = Controller folder - last "api" + processing/impl, and then by its name in the repository and its bases.
     const handlers = {};
     const byKey = Object.fromEntries(results.map(r => [r.key, r]));
     const content = k => (byKey[k] && byKey[k].content != null ? byKey[k].content : null);
     const controller = byKey.controller;
     if (content('endpoint') != null && content('controller') != null && controller.loc) {
-      const first = Java.traceFlows({ endpoint: content('endpoint'), endpointRows: endpointRowsOf(byKey.endpoint), api: content('api'), controller: content('controller'), apiPath });
+      const first = Java.traceFlows({ endpoint: content('endpoint'), endpointRows: endpointRowsOf(byKey.endpoint), api: content('api'), controller: content('controller'), apiPath, handlerOf: listedHandlers(controller.loc) });
       const names = [...new Set(first.rows.map(r => r.commandHandler && r.commandHandler.command).filter(Boolean))];
-      if (names.length) setStatus(`Pulling ${names.join(', ')} named by @CommandHandler…`);
-      const usual = { project: controller.loc.project, repo: controller.loc.repo, path: Loc.commandPathFrom(controller.loc.path) };
-      // With a base: not there, then the only class of that name in the family.
-      const family = familyFor(controller.loc);
-      const files = family.length > 1 && names.length ? (await familyFinder(family, conn, controller.loc)).files.filter(p => !Loc.isTestFile(p)) : [];
-      const folderOf = name => {
-        if (!files.length || files.includes(Family.nameFrom(family[0], usual, `${usual.path}/${name}.java`))) return usual;
-        const hits = files.filter(p => p.endsWith(`/${name}.java`));
-        if (hits.length !== 1) return usual;
-        const w = Family.locate(hits[0], family[0]);
-        return { ...w, path: w.path.split('/').slice(0, -1).join('/') };
+      if (names.length) setStatus(`Pulling ${names.join(', ')} named by the Controller's handler…`);
+      const at = controller.loc;
+      const listed = controllerRows(at);
+      const pullAt = w => pull({ key: 'command', label: 'Command', url: w.path, part: parts.find(p => p.key === 'command') },
+        { ...conn, project: w.project, repo: w.repo, branch: Family.sameRepo(w, at) ? at.ref : '' });
+      const find = async name => {
+        const inBox = results.find(r => r.key === 'command' && r.content != null && r.loc && r.loc.path.split('/').pop() === `${name}.java`);
+        if (inBox) return inBox;
+        const row = listed.find(r => r.command && r.command.path.split('/').pop() === `${name}.java`);
+        const usual = { project: at.project, repo: at.repo, path: `${Loc.commandPathFrom(at.path)}/${name}.java` };
+        const first = await pullAt(row ? row.command : usual);
+        if (first.status !== 404) return first;
+        const family = familyFor(at);
+        const { files } = await familyFinder(family, conn, at);
+        const hit = Loc.handlerFile(files, Family.nameFrom(family[0], at, at.path), name);
+        if (hit && hit.several) return { ...first, error: `${hit.several.length} files are named ${name}.java, so none was chosen: ${hit.several.slice(0, 8).map(plainPath).join(', ')}.` };
+        const w = hit && Family.locate(hit.file, family[0]);
+        return w && !(Family.sameRepo(w, first.loc) && w.path === first.loc.path) ? pullAt(w) : first;
       };
-      await Promise.all(names.map(async name => {
-        const where = { baseUrl: conn.baseUrl, ...folderOf(name), fileName: name, extension: '.java' };
-        const url = Loc.buildFileUrl(where);
-        const same = results.find(r => r.key === 'command' && r.loc && r.loc.path === `${where.path}/${name}.java` && r.loc.repo === where.repo);
-        handlers[name] = same || await pull({ key: 'command', label: 'Command', url }, { ...conn, project: where.project, repo: where.repo });
-      }));
-      // Show where the (first) Command came from in the Command box.
-      if (names.length) {
-        const box = parts.find(p => p.key === 'command');
-        const at = folderOf(names[0]);
-        box.$('project').value = at.project;
-        box.$('repo').value = at.repo;
-        box.$('path').value = at.path;
-        box.files[0].name.value = names[0];
-        box.files[0].ext.value = '.java';
-        box.files[0].extSelect.value = '.java';
-        box.files[0].ext.hidden = true;
-        box.refresh();
-        rememberFilled(box, box.files);
+      await Promise.all(names.map(async name => { handlers[name] = await find(name); }));
+      // A Command box file that was not there (an old list): replaced by the one found, or by its message.
+      for (let i = results.length - 1; i >= 0; i--) {
+        const r = results[i];
+        if (r.key === 'command' && r.status === 404 && r.loc && names.some(n => handlers[n] !== r && r.loc.path.endsWith(`/${n}.java`))) results.splice(i, 1);
       }
+      // Show where the (first) Command came from in the Command box.
+      const shown = names.length && handlers[names[0]];
+      if (shown && shown.loc && !results.includes(shown)) fillCommandBox(shown.loc);
     }
 
     const all = [...results, ...Object.values(handlers).filter(h => !results.includes(h))];
@@ -2567,8 +2636,9 @@ function render(results, apiPath, handlers = {}) {
   const src = k => (files[k] && files[k].content != null ? files[k].content : null);
   const flows = Java.traceFlows({
     endpoint: src('endpoint'), endpointRows: endpointRowsOf(files.endpoint), api: src('api'), controller: src('controller'), command: src('command'), apiPath,
+    handlerOf: listedHandlers(files.controller && files.controller.loc),
   });
-  // A Controller method's @CommandHandler(command = "X") names the row's Command class, pulled as
+  // A Controller method's @CommandHandler(command = "X") (or @MultipartHandler) names the row's Command class, pulled as
   // X.java: it replaces the calls found into the Command box's file.
   for (const r of flows.rows) {
     const h = r.commandHandler;
@@ -2584,7 +2654,7 @@ function render(results, apiPath, handlers = {}) {
       from: { layer: 'controller', name: h.method, declLine: h.declLine },
       to: { layer: 'command', name: h.command, declLine: `class-${h.command}`, label: h.command, refLine: classLine },
       kind: 'call',
-      call: `@CommandHandler(command = "${h.command}"${h.validator ? `, validator = "${h.validator}"` : ''})`,
+      call: `@${h.kind}Handler(${h.kind === 'Command' ? 'command' : 'handler'} = "${h.name}"${h.validator ? `, validator = "${h.validator}"` : ''})`,
     });
   }
   // Each row's route: the <route> whose <from uri="…_name"/> or "direct:name" names its Endpoint method.
@@ -2657,12 +2727,12 @@ function render(results, apiPath, handlers = {}) {
   // How an API/Controller method was found: by the Endpoint method's name, or by following its calls.
   const by = (r, k) => (r.linkedBy && r.linkedBy[k] === 'name' ? ' <small>(same name)</small>' : '');
   const match = r => (r.match ? `<span class="pill ${r.match}">${r.match === 'exact' ? 'Exact match' : 'Matches end of API'}</span>` : none);
-  // The Command: the class named by @CommandHandler (with its validator), else the calls found.
+  // The Command: the class named by the Controller's handler (with its validator), else the calls found.
   const commandCell = r => {
     if (r.commandAuto) {
       const h = r.commandAuto.handler;
       const v = h.validator ? `; validator <code>${esc(h.validator)}</code>` : '';
-      return `<code>${esc(h.command)}</code>${r.commandAuto.error ? ' <span class="none">(not found)</span>' : ''} <small>(@CommandHandler${v})</small>`;
+      return `<code>${esc(h.command)}</code>${r.commandAuto.error ? ' <span class="none">(not found)</span>' : ''} <small>(@${h.kind}Handler${h.name === h.command ? '' : ` <code>${esc(h.name)}</code>`}${v})</small>`;
     }
     return src('command') != null ? names(r.command) : notPulled;
   };
@@ -3438,7 +3508,7 @@ function drawPane(key) {
   const whole = view.whole[key] || !ranges.length;
   msg.className = 'pane-msg note';
   msg.textContent = key === 'command' && row && row.commandAuto
-    ? `From @CommandHandler on ${row.commandAuto.handler.method}() in the Controller${row.commandAuto.handler.validator ? ` (validator ${row.commandAuto.handler.validator})` : ''}: the whole class.`
+    ? `From @${row.commandAuto.handler.kind}Handler on ${row.commandAuto.handler.method}() in the Controller${row.commandAuto.handler.validator ? ` (validator ${row.commandAuto.handler.validator})` : ''}: the whole class.`
     : key === 'route' && f.key === 'routeRef' ? 'Reference Route file: the base routes that the routes call. Its routes are not matched to the Endpoint; see the reference check in Route flow.'
     : key === 'processor' ? procMessage(view.rowProcs[view.procTab], ranges.length)
     : key === 'template' ? templateMessage(view.rowTemplates[view.templateTab])
