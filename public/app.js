@@ -1104,8 +1104,8 @@ function methodList(prefix, folders, columns, read) {
 const noValue = title => `<span class="none" title="${title}">—</span>`;
 const requestOf = r => r.types.join(', ');
 const apiFileList = methodList('af', 'api/*Api.java', [
-  { copy: [['Response', r => r.returns]], html: r => `<code>${esc(r.returns)}</code>` },
   { copy: [['Request', requestOf]], html: r => (r.types.length ? `<code>${esc(requestOf(r))}</code>` : noValue('No parameters')) },
+  { copy: [['Response', r => r.returns]], html: r => `<code>${esc(r.returns)}</code>` },
 ], async (file, text) => { const src = await text(file); return src == null ? null : Java.declaredMethods(src); });
 
 // The PostMapping column: the path; of another mapping (GET, …) with its HTTP method before it.
