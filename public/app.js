@@ -1014,7 +1014,8 @@ function drawEndpointTable(scan) {
 // ---- Endpoints › API File and Controller: the methods of the Java files found by folder and file name, e.g.
 // api/*Api.java: PaymentApi.java in a folder named api or any folder under it ----
 
-// columns: [[title for Copy, text of a row, its HTML], …], between the method and the file.
+// columns: [{ copy: [[title, text of a row], …] (one or more columns in Copy), html: of a row }, …], between the method
+// and the file.
 // read(file, text, mapper): the methods of a file, from its text or with a mapper (shared/mappings.js).
 function methodList(prefix, folders, columns, read) {
   const el = id => $(`${prefix}-${id}`);
@@ -1060,7 +1061,7 @@ function methodList(prefix, folders, columns, read) {
     el('table').querySelector('tbody').innerHTML = rows.map(r => `
     <tr${r.overridden ? ' class="overridden"' : ''}>
       <td title="${esc(`${r.type}.${r.name}(${r.types.join(', ')})`)}"><b>${esc(r.name)}</b>${levelTag(scan, r)}</td>
-      ${columns.map(([, , html]) => `<td>${html(r)}</td>`).join('')}
+      ${columns.map(c => `<td>${c.html(r)}</td>`).join('')}
       <td><a href="${esc(browseUrlOf(scan, r.file))}${mark}${r.line}" target="_blank" rel="noopener" title="${esc(plainPath(r.file))}">${esc(nameOf(r))}:${r.line}</a></td>
       <td><code class="file-path">${esc(folderOf(r)) || '/'}</code></td>
     </tr>`).join('');
@@ -1082,8 +1083,8 @@ function methodList(prefix, folders, columns, read) {
   el('folder').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); map(); } });
   mapButton(prefix, map);
   el('copy').addEventListener('click', async () => {
-    const text = [['Class', 'API Method', ...columns.map(c => c[0]), 'File', 'Line', 'File path', 'Repository'],
-      ...rows.map(r => [r.type, r.name, ...columns.map(c => c[1](r)), nameOf(r), r.line, folderOf(r), levelText(repoScan, r)])]
+    const text = [['Class', 'API Method', ...columns.flatMap(c => c.copy.map(x => x[0])), 'File', 'Line', 'File path', 'Repository'],
+      ...rows.map(r => [r.type, r.name, ...columns.flatMap(c => c.copy.map(x => x[1](r))), nameOf(r), r.line, folderOf(r), levelText(repoScan, r)])]
       .map(cols => cols.join('\t')).join('\n');
     try {
       await navigator.clipboard.writeText(text);
@@ -1098,17 +1099,28 @@ function methodList(prefix, folders, columns, read) {
 const noValue = title => `<span class="none" title="${title}">—</span>`;
 const requestOf = r => r.types.join(', ');
 const apiFileList = methodList('af', 'api/*Api.java', [
-  ['Response', r => r.returns, r => `<code>${esc(r.returns)}</code>`],
-  ['Request', requestOf, r => (r.types.length ? `<code>${esc(requestOf(r))}</code>` : noValue('No parameters'))],
+  { copy: [['Response', r => r.returns]], html: r => `<code>${esc(r.returns)}</code>` },
+  { copy: [['Request', requestOf]], html: r => (r.types.length ? `<code>${esc(requestOf(r))}</code>` : noValue('No parameters')) },
 ], async (file, text) => { const src = await text(file); return src == null ? null : Java.declaredMethods(src); });
 
 // The PostMapping column: the path; of another mapping (GET, …) with its HTTP method before it.
-const handlerOf = r => (r.handler ? r.handler.handler || '(empty)' : '');
+// The Handler column: its name and kind (Command, Multipart), and below it the other attributes (validator, type).
+const handlerHtml = h => `<div title="${esc(h.text)}"><code><b>${esc(h.handler) || '(no name)'}</b></code>${h.kind ? ` <span class="rf-tag">${esc(h.kind)}</span>` : ''}` +
+  `${h.more.map(([k, v]) => `<div class="handler-more">${esc(k)}: <code>${esc(v)}</code></div>`).join('')}</div>`;
+const handlerText = part => r => r.handlers.map(part).filter(Boolean).join('; ');
 const postMappingOf = r => (r.mapping ? r.mapping.paths.map(p => (r.mapping.methods.includes('POST') ? '' : `${r.mapping.methods.join(', ')} `) + (p || '(empty)')).join(', ') : '');
 const controllerFileList = methodList('cf', 'api/*ApiController.java', [
-  ['Handler', handlerOf, r => (r.handler ? `<code title="${esc(`@CommandHandler(${r.handler.args})`)}">${esc(handlerOf(r))}</code>` : noValue('No @CommandHandler'))],
-  ['PostMapping', postMappingOf, r => (r.mapping ? `<code title="Whole path: ${esc(r.mapping.full.join(', '))}">${esc(postMappingOf(r))}</code>` +
-    (r.mapping.from ? ` <span class="rf-tag" title="The mapping is written on ${esc(r.mapping.from)}">from ${esc(r.mapping.from)}</span>` : '') : noValue('No mapping'))],
+  {
+    copy: [['Handler', handlerText(h => h.handler)], ['Handler kind', handlerText(h => h.kind)],
+      ['Validator', handlerText(h => h.more.filter(([k]) => k === 'validator').map(x => x[1]).join(', '))],
+      ['Other', handlerText(h => h.more.filter(([k]) => k !== 'validator').map(x => x.join(': ')).join(', '))]],
+    html: r => r.handlers.map(handlerHtml).join('') || noValue('No @CommandHandler, @MultipartHandler or other @…Handler'),
+  },
+  {
+    copy: [['PostMapping', postMappingOf]],
+    html: r => (r.mapping ? `<code title="Whole path: ${esc(r.mapping.full.join(', '))}">${esc(postMappingOf(r))}</code>` +
+      (r.mapping.from ? ` <span class="rf-tag" title="The mapping is written on ${esc(r.mapping.from)}">from ${esc(r.mapping.from)}</span>` : '') : noValue('No mapping')),
+  },
 ], (file, text, mapper) => mapper.controllerMethods(file));
 
 // ---- The Endpoint index: the Endpoint File list, remembered in this browser per Bitbucket URL and

@@ -446,25 +446,37 @@ function commandHandlerOf(src, method) {
   return command ? { command, validator: attr('validator'), line } : null;
 }
 
-// The @CommandHandler annotations of a file's methods: [{ from, to, handler, args }]; the method is the one whose
-// name is between the offsets from and to. handler: the command (else the value), a text, a constant or a class
-// (SubmitApiCommand.class -> SubmitApiCommand); '' when it names none. constant: as for mappedTypes.
-function commandHandlers(src, constant = () => null) {
+// The handler annotations of a file's methods, @CommandHandler(command = "GetPaymentCommand", validator = "…"),
+// @MultipartHandler(handler = "verifyHandler", type = MultipartTypes.HAS_UPLOAD) and any other @…Handler (not
+// @ExceptionHandler): [{ from, to, kind, handler, more, text }]. The method is the one whose name is between the offsets
+// from and to; kind: 'Command', 'Multipart', …; handler: its name, '' when there is none; more: [[name, value], …], the
+// other attributes; text: as written. Values are texts, constants, classes (X.class -> X) or enum values (A.B -> B).
+// constant: as for mappedTypes.
+function methodHandlers(src, constant = () => null) {
   const code = stripComments(String(src || ''));
   const types = declaredTypes(code);
   const out = [];
   for (const g of annotationGroups(code)) {
-    const a = g.annotations.find(x => x.name === 'CommandHandler');
-    if (!a) continue;
     const owner = typeAt(types, g.declOffset);
-    const parts = splitTop(a.args || '', ',').filter(Boolean);
-    const named = key => parts.map(p => p.match(new RegExp(`^${key}\\s*=\\s*([\\s\\S]+)$`))).filter(Boolean).map(m => m[1])[0];
-    const expr = named('command') || named('value') || parts.find(p => !/^\w+\s*=/.test(p)) || '';
-    const cls = /^([\w$.]+)\s*\.\s*class$/.exec(expr);
-    out.push({
-      from: g.declOffset, to: g.bodyOffset, args: (a.args || '').replace(/\s+/g, ' ').trim(),
-      handler: cls ? cls[1].split('.').pop() : expr ? textOf(expr, n => constant(n, owner ? owner.qualified : '')) : '',
-    });
+    const known = n => constant(n, owner ? owner.qualified : '');
+    const value = (expr, named = false) => {
+      const cls = /^([\w$.]+)\s*\.\s*class$/.exec(expr);
+      if (cls) return cls[1].split('.').pop();
+      if (/^\{[\s\S]*\}$/.test(expr)) return splitTop(expr.slice(1, -1), ',').filter(Boolean).map(e => value(e, named)).join(', ');
+      if (!named && /^[\w$.]+$/.test(expr)) return (/^[A-Za-z_$]/.test(expr) && known(expr)) || (/^\d/.test(expr) ? expr : expr.split('.').pop());
+      return textOf(expr, known);
+    };
+    for (const a of g.annotations) {
+      const kind = /^(\w*)Handler$/.exec(a.name);
+      if (!kind || a.name === 'ExceptionHandler') continue;
+      const attrs = splitTop(a.args || '', ',').filter(Boolean).map(p => { const m = /^(\w+)\s*=\s*([\s\S]+)$/.exec(p); return m ? [m[1], m[2]] : ['value', p]; });
+      const main = ['command', 'handler', 'value', 'name'].map(k => attrs.find(x => x[0] === k)).find(Boolean);
+      out.push({
+        from: g.declOffset, to: g.bodyOffset, kind: kind[1], handler: main ? value(main[1], true) : '',
+        more: attrs.filter(x => x !== main).map(([k, e]) => [k, value(e)]),
+        text: `@${a.name}${a.args == null ? '' : `(${a.args.replace(/\s+/g, ' ').trim()})`}`,
+      });
+    }
   }
   return out;
 }
@@ -859,7 +871,7 @@ function componentTypes(src, constant = () => null) {
   });
 }
 
-const api = { analyse, findEndpoints, findMethods, declaredMethods, traceFlows, commandHandlerOf, commandHandlers, routeUriTest, findRouteSections, findRouteLines, matchEndpoints, pathRank, searchIndex, mappedTypes, joinPaths, constantFields, typeAt, splitTop, textOf, findClass, findClassForBean, normaliseApi, stripComments, componentTypes };
+const api = { analyse, findEndpoints, findMethods, declaredMethods, traceFlows, commandHandlerOf, methodHandlers, routeUriTest, findRouteSections, findRouteLines, matchEndpoints, pathRank, searchIndex, mappedTypes, joinPaths, constantFields, typeAt, splitTop, textOf, findClass, findClassForBean, normaliseApi, stripComments, componentTypes };
 if (typeof module === 'object' && module.exports) module.exports = api;
 else window.eComZJava = api;
 })();

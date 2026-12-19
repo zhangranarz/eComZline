@@ -1867,13 +1867,29 @@ test('the methods of a Controller file, with handler and mapping', async () => {
   };
   const mapper = createMapper({ files: Object.keys(files), read: async p => files[p] ?? null });
   const rows = await mapper.controllerMethods(`${P}PaymentApiController.java`);
-  assert.deepStrictEqual(rows.map(r => [r.name, r.line, r.handler && r.handler.handler, r.mapping && [r.mapping.methods.join(), r.mapping.paths.join(), r.mapping.full.join(), r.mapping.from]]), [
-    ['paymentProcess', 14, 'SubmitCommand', ['POST', '/submit', '/payments/submit', '']],
-    ['cancel', 16, 'CancelCommand', ['POST', '/cancel/{id}', '/payments/cancel/{id}', '']],
-    ['status', 18, 'StatusCommand', ['GET', '/status', '/payments/status', '']],
-    ['refund', 19, null, ['POST', '/refund', '/payments/refund', 'PaymentApi']],
-    ['all', 20, null, ['POST', '', '/payments', '']],
-    ['plain', 21, null, null],
+  assert.deepStrictEqual(rows.map(r => [r.name, r.line, r.handlers.map(h => [h.kind, h.handler, ...h.more.map(x => x.join('='))].join(' ')).join('; '), r.mapping && [r.mapping.methods.join(), r.mapping.paths.join(), r.mapping.full.join(), r.mapping.from]]), [
+    ['paymentProcess', 14, 'Command SubmitCommand validator=SubmitValidator', ['POST', '/submit', '/payments/submit', '']],
+    ['cancel', 16, 'Command CancelCommand', ['POST', '/cancel/{id}', '/payments/cancel/{id}', '']],
+    ['status', 18, 'Command StatusCommand', ['GET', '/status', '/payments/status', '']],
+    ['refund', 19, '', ['POST', '/refund', '/payments/refund', 'PaymentApi']],
+    ['all', 20, '', ['POST', '', '/payments', '']],
+    ['plain', 21, '', null],
   ]);
   assert.strictEqual(await mapper.controllerMethods('gone.java'), null);
+});
+
+test('the handler annotations of methods', () => {
+  const { methodHandlers } = require('../public/shared/java');
+  const of = ann => methodHandlers(`class A {\n  ${ann}\n  public void go(String s) { }\n}`, n => (n === 'Names.GET' ? 'GetCommand' : null))
+    .map(h => [h.kind, h.handler, h.more.map(x => x.join('=')).join(' ')]);
+  for (const [ann, want] of [
+    ['@MultipartHandler(handler="verifyHandler", type=MultipartTypes.HAS_UPLOAD)', [['Multipart', 'verifyHandler', 'type=HAS_UPLOAD']]],
+    ['@CommandHandler(command="GetPaymentCommand", validator="GetPaymentValidator")', [['Command', 'GetPaymentCommand', 'validator=GetPaymentValidator']]],
+    ['@CommandHandler(\n    validator = GetValidator.class,\n    command = Names.GET, async = true, retries = 3)', [['Command', 'GetCommand', 'validator=GetValidator async=true retries=3']]],
+    ['@MultipartHandler(handler = "h", type = {MultipartTypes.A, MultipartTypes.B})', [['Multipart', 'h', 'type=A, B']]],
+    ['@MultipartHandler(handler = "h") @PostMapping("/x") @CommandHandler("C")', [['Multipart', 'h', ''], ['Command', 'C', '']]],
+    ['@CommandHandler', [['Command', '', '']]],
+    ['@ExceptionHandler(Oops.class)', []],
+    ['// @CommandHandler(command = "Old")\n  @PostMapping("/x")', []],
+  ]) assert.deepStrictEqual(of(ann), want, ann);
 });

@@ -229,13 +229,13 @@ function createMapper({ files, read }) {
     return { rows, covers };
   }
 
-  // The methods a Controller file declares (Java.declaredMethods), each with handler (null without a
-  // @CommandHandler, else { handler, args }) and mapping: null or { methods, paths (as written on the method, constants
+  // The methods a Controller file declares (Java.declaredMethods), each with handlers
+  // ([{ kind, handler, more, text }], see Java.methodHandlers) and mapping: null or { methods, paths (as written on the method, constants
   // filled in), full (with the class's path), from: the interface or parent class it is written on, or '' }.
   async function controllerMethods(path) {
     const file = await parse(path);
     if (!file) return null;
-    const handlers = await evaluate(c => Java.commandHandlers(file.src, c), file);
+    const handlers = await evaluate(c => Java.methodHandlers(file.src, c), file);
     const types = await mapped(file);
     const out = [];
     for (const d of Java.declaredMethods(file.src)) {
@@ -251,8 +251,7 @@ function createMapper({ files, read }) {
         if (m) mapping = { methods: m.methods, paths: m.paths, from: r === ref ? '' : t.name };
       }
       if (mapping) mapping.full = Java.joinPaths(bases, mapping.paths);
-      const h = handlers.find(x => x.from <= d.nameAt && d.nameAt < x.to);
-      out.push({ ...d, handler: h ? { handler: h.handler, args: h.args } : null, mapping });
+      out.push({ ...d, handlers: handlers.filter(x => x.from <= d.nameAt && d.nameAt < x.to).map(({ from, to, ...h }) => h), mapping });
     }
     return out;
   }
