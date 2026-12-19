@@ -997,14 +997,17 @@ async function mapEndpoints() {
 }
 
 function drawEndpointTable(scan) {
+  const notSaved = noValue('Not in the saved list of this base repository: scan it once more');
   const cloud = Loc.isCloud(scan.cfg);
   $('ep-table').querySelector('tbody').innerHTML = epRows.map((r, i) => `
     <tr${r.overridden ? ' class="overridden"' : ''}>
       <td>${esc(r.methods) || '<span class="none">—</span>'}</td>
       <td><code>${esc(r.path) || '—'}</code>${r.via ? ` <span class="rf-tag" title="${r.via.includes('constant') ? 'The path uses constants, looked up in the repository. ' : ''}${r.via.includes('inherited') ? 'The mapping is on an interface or parent class.' : ''}">${esc(r.via)}</span>` : ''}</td>
-      <td>${esc(r.cls)}.<b>${esc(r.method)}</b>()${levelTag(scan, r)}</td>
-      <td><code class="file-path">${esc(plainPath(r.file).split('/').slice(0, -1).join('/')) || '/'}</code></td>
+      <td title="${esc(`${r.cls}.${r.method}(${r.types ? requestOf(r) : ''})`)}"><b>${esc(r.method)}</b>${levelTag(scan, r)}</td>
+      <td>${!r.types ? notSaved : r.types.length ? `<code>${esc(requestOf(r))}</code>` : noValue('No parameters')}</td>
+      <td>${!r.types ? notSaved : r.returns ? `<code>${esc(r.returns)}</code>` : noValue('No return type found')}</td>
       <td><a href="${esc(r.browse)}${cloud ? '#lines-' : '#'}${r.line}" target="_blank" rel="noopener" title="${esc(plainPath(r.file))}">${esc(r.file.split('/').pop())}:${r.line}</a></td>
+      <td><code class="file-path">${esc(plainPath(r.file).split('/').slice(0, -1).join('/')) || '/'}</code></td>
       <td><button type="button" class="ep-trace" data-row="${i}" title="Fill in the eComm tab with this Endpoint and path">Trace</button></td>
     </tr>`).join('');
   $('ep-table').hidden = !epRows.length;
@@ -1134,7 +1137,7 @@ const epIndexKey = (baseUrl, project, repo) => `${EP_INDEX}${baseUrl.trim().repl
 function saveEpIndex(scan, folder, rows) {
   const data = {
     project: scan.project, repo: scan.repo, scanned: scan.folder, folder, at: Date.now(),
-    rows: rows.map(({ methods, path, cls, method, line, file, via }) => ({ methods, path, cls, method, line, file, via })),
+    rows: rows.map(({ methods, path, cls, method, line, file, returns, types, via }) => ({ methods, path, cls, method, line, file, returns, types, via })),
   };
   return saveIndex(epIndexKey(scan.cfg.baseUrl, scan.project, scan.repo), data);
 }
@@ -1380,7 +1383,7 @@ $('ep-table').addEventListener('click', e => {
 });
 
 $('ep-copy').addEventListener('click', async () => {
-  const text = [['HTTP', 'API path', 'Class', 'Method', 'File path', 'File', 'Line', 'Found by', 'Repository'], ...epRows.map(r => [r.methods, r.path, r.cls, r.method, plainPath(r.file).split('/').slice(0, -1).join('/'), r.file.split('/').pop(), r.line, r.via, levelText(repoScan, r)])]
+  const text = [['HTTP', 'API path', 'Endpoint', 'Request', 'Response', 'File', 'Line', 'File path', 'Class', 'Found by', 'Repository'], ...epRows.map(r => [r.methods, r.path, r.method, r.types ? requestOf(r) : '', r.returns || '', r.file.split('/').pop(), r.line, plainPath(r.file).split('/').slice(0, -1).join('/'), r.cls, r.via, levelText(repoScan, r)])]
     .map(cols => cols.join('\t')).join('\n');
   try {
     await navigator.clipboard.writeText(text);

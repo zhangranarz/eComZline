@@ -108,7 +108,7 @@ button:disabled { opacity: .6; cursor: wait; }
 #ep-table td { vertical-align: top; }
 #cf-table td { vertical-align: top; }
 .handler-more { color: var(--muted); font-size: 12px; }
-#af-table code:not(.file-path), #cf-table code:not(.file-path) { word-break: normal; overflow-wrap: normal; }
+#ep-table td:nth-child(4) code, #ep-table td:nth-child(5) code, #af-table code:not(.file-path), #cf-table code:not(.file-path) { word-break: normal; overflow-wrap: normal; }
 #ep-table .ep-trace { padding: 3px 10px; font-size: 12px; }
 #ep-note.error, #rm-note.error { color: var(--err); }
 #rm-table td { vertical-align: top; }

@@ -1936,3 +1936,21 @@ test('the Command of a Controller method: its handler, and the file of the handl
   assert.deepStrictEqual(handlerFile([other, third], ctl, 'PayCommand'), { several: [other, third] });
   assert.strictEqual(handlerFile(['core/src/main/java/com/cmd/MyPayCommand.java', fake], ctl, 'PayCommand'), null);
 });
+
+test('Endpoint File list: the Request and Response types of each mapped method', async () => {
+  const { createMapper } = require('../public/shared/mappings');
+  const src = {
+    'a/endpoint/PayEndpoint.java': 'package a.endpoint;\n@RequestMapping("/pay")\npublic class PayEndpoint extends Base {\n  @PostMapping("/async")\n  public PaymentResponse asyncPayment(PaymentRequest request) { return null; }\n' +
+      '  @GetMapping("/{id}")\n  public ResponseEntity<Map<String, Item>> find(@PathVariable("id") String id, @RequestParam(required = false) final List<String> tags) { return null; }\n  @GetMapping\n  public void ping() { }\n  @GetMapping("/{id}/{n}")\n  public Item find(int n) { return null; }\n}',
+    'a/endpoint/Base.java': 'package a.endpoint;\npublic abstract class Base {\n  @GetMapping("/info")\n  public Info info(Query q) { return null; }\n}',
+  };
+  const mapper = createMapper({ files: Object.keys(src), read: async f => src[f] });
+  const { rows } = await mapper.rowsOf('a/endpoint/PayEndpoint.java');
+  assert.deepStrictEqual(rows.map(r => [r.path, r.method, r.types, r.returns]), [
+    ['/pay/async', 'asyncPayment', ['PaymentRequest'], 'PaymentResponse'],
+    ['/pay/{id}', 'find', ['String', 'List<String>'], 'ResponseEntity<Map<String, Item>>'],
+    ['/pay', 'ping', [], 'void'],
+    ['/pay/{id}/{n}', 'find', ['int'], 'Item'],
+    ['/pay/info', 'info', ['Query'], 'Info'],
+  ]);
+});

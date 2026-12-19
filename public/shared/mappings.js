@@ -167,8 +167,16 @@ function createMapper({ files, read }) {
     return named.find(x => paramTypes(x).join() === want.join()) || named.find(fits) || null;
   }
 
+  // The declared method (Java.declaredMethods) of that name around a line of a file, or undefined.
+  function signatureOf(file, name, line) {
+    const m = file.methods.find(x => x.name === name && x.startLine <= line && line <= x.endLine);
+    file.declared = file.declared || Java.declaredMethods(file.src);
+    return m && file.declared.find(d => d.nameAt === m.nameAt);
+  }
+
   // The endpoints of the types in one file: { rows, covers }. A row: { methods, path, cls, method, line,
-  // file, via } with via '' | 'constant' | 'inherited' | 'constant, inherited'. decl: the id of a mapping on an
+  // file, returns, types, via } with returns and types: the method's return type and parameter types as written, as in
+  // Java.declaredMethods; via '' | 'constant' | 'inherited' | 'constant, inherited'. decl: the id of a mapping on an
   // interface or abstract class; covers: the ids of those that a class here implements.
   async function rowsOf(path) {
     const file = await parse(path);
@@ -191,9 +199,10 @@ function createMapper({ files, read }) {
         break;
       }
       const add = (m, raw, where, method, line, inherited, decl) => {
+        const { returns = '', types = [] } = signatureOf(where, method, line) || {};
         const constant = JSON.stringify([bases, m.paths]) !== JSON.stringify([baseFrom ? baseFrom.bases : null, raw ? raw.paths : m.paths]);
         const via = [constant && 'constant', (inherited || baseInherited) && 'inherited'].filter(Boolean).join(', ');
-        for (const p of Java.joinPaths(bases, m.paths)) rows.push({ methods: m.methods.join(', '), path: p, cls: type.name, method, line, file: where.path, via, ...(decl ? { decl } : {}) });
+        for (const p of Java.joinPaths(bases, m.paths)) rows.push({ methods: m.methods.join(', '), path: p, cls: type.name, method, line, file: where.path, returns, types, via, ...(decl ? { decl } : {}) });
       };
       const rawOf = (t, m) => t && t.mapped.find(x => x.at === m.at);
 
