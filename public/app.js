@@ -800,8 +800,7 @@ async function scanRepository({ project, repo, folder }, conn, before, wait, pro
   $('repo-subs').hidden = false;
   showRepoSub(store.get('repoSub') || 'folders');
   drawRepoTree();
-  controllerFileList.map();
-  const lists = Promise.all([mapEndpoints(), apiFileList.map(), mapRoutes(), processorList.map(), utilList.map()]);
+  const lists = Promise.all([mapEndpoints(), apiFileList.map(), controllerFileList.map(), mapRoutes(), processorList.map(), utilList.map()]);
   suggestFolders();
   if (wait) await lists;
   return null;
@@ -1012,11 +1011,12 @@ function drawEndpointTable(scan) {
   $('ep-copy').hidden = !epRows.length;
 }
 
-// ---- Endpoints › API File and Controller: Java files found by folder and file name, e.g. api/*Api.java:
-// PaymentApi.java in a folder named api or any folder under it. The API files are read for their methods
-// (withMethods: a row per method); of the Controllers only the names are needed ----
+// ---- Endpoints › API File and Controller: the methods of the Java files found by folder and file name, e.g.
+// api/*Api.java: PaymentApi.java in a folder named api or any folder under it ----
 
-function fileNameList(prefix, folders, what, withMethods = false) {
+// columns: [[title for Copy, text of a row, its HTML], …], between the method and the file.
+// read(file, text, mapper): the methods of a file, from its text or with a mapper (shared/mappings.js).
+function methodList(prefix, folders, columns, read) {
   const el = id => $(`${prefix}-${id}`);
   const key = `${prefix}Folder`;
   const folderOf = r => plainPath(r.file).split('/').slice(0, -1).join('/');
@@ -1039,41 +1039,35 @@ function fileNameList(prefix, folders, what, withMethods = false) {
     const failed = [];
     const toRead = files.slice(0, MAX_LIST_FILES);
     const found = new Map();  // file -> its methods
-    let stopped = null;
-    rows = withMethods ? [] : files;
-    if (withMethods) {
-      el('table').hidden = el('copy').hidden = el('note').hidden = true;
-      el('state').className = 'state';
-      const conn = connection();
-      stopped = await readList(prefix, toRead.map(r => r.file), () => run === runs, failed, async file => {
-        const res = await readNamed(scan, file, conn);
-        if (res.error) failed.push(`${file.split('/').pop()}: ${res.error}`);
-        else found.set(file, Java.declaredMethods(res.content));
-      });
-      if (run !== runs || repoScan !== scan) return;
-      rows = files.flatMap(r => {
-        const list = found.get(r.file) || [];
-        return list.map(m => ({ ...r, type: m.type, method: m.name, returns: m.returns, types: m.types, line: m.line }));
-      });
-    }
+    rows = [];
+    el('table').hidden = el('copy').hidden = el('note').hidden = true;
+    el('state').className = 'state';
+    const conn = connection();
+    const text = async file => {
+      if (run !== runs) return null;
+      const res = await readNamed(scan, file, conn);
+      if (res.error) failed.push(`${file.split('/').pop()}: ${res.error}`);
+      return res.error ? null : res.content;
+    };
+    const mapper = Mappings.createMapper({ files: scan.names, read: text });
+    const stopped = await readList(prefix, toRead.map(r => r.file), () => run === runs, failed, async file => {
+      const list = await read(file, text, mapper);
+      if (list) found.set(file, list);
+    });
+    if (run !== runs || repoScan !== scan) return;
+    rows = files.flatMap(r => (found.get(r.file) || []).map(m => ({ ...m, ...r })));
     const mark = Loc.isCloud(scan.cfg) ? '#lines-' : '#';
-    el('table').querySelector('tbody').innerHTML = rows.map(r => withMethods ? `
+    el('table').querySelector('tbody').innerHTML = rows.map(r => `
     <tr${r.overridden ? ' class="overridden"' : ''}>
-      <td title="${esc(`${r.type}.${r.method}(${r.types.join(', ')})`)}"><b>${esc(r.method)}</b>${levelTag(scan, r)}</td>
-      <td><code>${esc(r.returns)}</code></td>
-      <td>${r.types.length ? `<code>${esc(r.types.join(', '))}</code>` : '<span class="none" title="No parameters">—</span>'}</td>
+      <td title="${esc(`${r.type}.${r.name}(${r.types.join(', ')})`)}"><b>${esc(r.name)}</b>${levelTag(scan, r)}</td>
+      ${columns.map(([, , html]) => `<td>${html(r)}</td>`).join('')}
       <td><a href="${esc(browseUrlOf(scan, r.file))}${mark}${r.line}" target="_blank" rel="noopener" title="${esc(plainPath(r.file))}">${esc(nameOf(r))}:${r.line}</a></td>
       <td><code class="file-path">${esc(folderOf(r)) || '/'}</code></td>
-    </tr>` : `
-    <tr${r.overridden ? ' class="overridden"' : ''}>
-      <td><b>${esc(nameOf(r).replace(/\.java$/i, ''))}</b>${levelTag(scan, r)}</td>
-      <td><code class="file-path">${esc(folderOf(r)) || '/'}</code></td>
-      <td><a href="${esc(browseUrlOf(scan, r.file))}" target="_blank" rel="noopener" title="${esc(plainPath(r.file))}">${esc(nameOf(r))}</a></td>
     </tr>`).join('');
     el('table').hidden = el('copy').hidden = !rows.length;
-    const own = rows.filter(r => !r.level).length;
-    const ownFiles = new Set(rows.filter(r => !r.level).map(r => r.file)).size;
-    el('state').textContent = `${withMethods ? `${own} method${own === 1 ? '' : 's'} in ${ownFiles}` : own} file${(withMethods ? ownFiles : own) === 1 ? '' : 's'}${baseCount(scan, rows)}`;
+    const own = rows.filter(r => !r.level);
+    const ownFiles = new Set(own.map(r => r.file)).size;
+    el('state').textContent = `${own.length} method${own.length === 1 ? '' : 's'} in ${ownFiles} file${ownFiles === 1 ? '' : 's'}${baseCount(scan, rows)}`;
     el('state').className = 'state' + (rows.length ? ' ok' : '');
     const empty = [...found.values()].filter(list => !list.length).length;
     el('note').textContent = files.length ? [
@@ -1088,21 +1082,34 @@ function fileNameList(prefix, folders, what, withMethods = false) {
   el('folder').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); map(); } });
   mapButton(prefix, map);
   el('copy').addEventListener('click', async () => {
-    const text = (withMethods
-      ? [['API', 'API Method', 'Response', 'Request', 'File', 'Line', 'File path', 'Repository'], ...rows.map(r => [r.type, r.method, r.returns, r.types.join(', '), nameOf(r), r.line, folderOf(r), levelText(repoScan, r)])]
-      : [[what, 'File path', 'File', 'Repository'], ...rows.map(r => [nameOf(r).replace(/\.java$/i, ''), folderOf(r), nameOf(r), levelText(repoScan, r)])])
+    const text = [['Class', 'API Method', ...columns.map(c => c[0]), 'File', 'Line', 'File path', 'Repository'],
+      ...rows.map(r => [r.type, r.name, ...columns.map(c => c[1](r)), nameOf(r), r.line, folderOf(r), levelText(repoScan, r)])]
       .map(cols => cols.join('\t')).join('\n');
     try {
       await navigator.clipboard.writeText(text);
-      setRepoStatus(`${rows.length} ${withMethods ? 'methods' : 'files'} copied (tab-separated, pastes into Excel).`);
+      setRepoStatus(`${rows.length} methods copied (tab-separated, pastes into Excel).`);
     } catch {
       setRepoStatus('Clipboard not available in this browser.', true);
     }
   });
   return { map };
 }
-const apiFileList = fileNameList('af', 'api/*Api.java', 'API', true);
-const controllerFileList = fileNameList('cf', 'api/*ApiController.java', 'Controller');
+
+const noValue = title => `<span class="none" title="${title}">—</span>`;
+const requestOf = r => r.types.join(', ');
+const apiFileList = methodList('af', 'api/*Api.java', [
+  ['Response', r => r.returns, r => `<code>${esc(r.returns)}</code>`],
+  ['Request', requestOf, r => (r.types.length ? `<code>${esc(requestOf(r))}</code>` : noValue('No parameters'))],
+], async (file, text) => { const src = await text(file); return src == null ? null : Java.declaredMethods(src); });
+
+// The PostMapping column: the path; of another mapping (GET, …) with its HTTP method before it.
+const handlerOf = r => (r.handler ? r.handler.handler || '(empty)' : '');
+const postMappingOf = r => (r.mapping ? r.mapping.paths.map(p => (r.mapping.methods.includes('POST') ? '' : `${r.mapping.methods.join(', ')} `) + (p || '(empty)')).join(', ') : '');
+const controllerFileList = methodList('cf', 'api/*ApiController.java', [
+  ['Handler', handlerOf, r => (r.handler ? `<code title="${esc(`@CommandHandler(${r.handler.args})`)}">${esc(handlerOf(r))}</code>` : noValue('No @CommandHandler'))],
+  ['PostMapping', postMappingOf, r => (r.mapping ? `<code title="Whole path: ${esc(r.mapping.full.join(', '))}">${esc(postMappingOf(r))}</code>` +
+    (r.mapping.from ? ` <span class="rf-tag" title="The mapping is written on ${esc(r.mapping.from)}">from ${esc(r.mapping.from)}</span>` : '') : noValue('No mapping'))],
+], (file, text, mapper) => mapper.controllerMethods(file));
 
 // ---- The Endpoint index: the Endpoint File list, remembered in this browser per Bitbucket URL and
 // repository, so Find Endpoint (eComm tab) can look up an API without scanning again ----

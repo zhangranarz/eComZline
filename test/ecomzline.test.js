@@ -1832,3 +1832,48 @@ test('the methods an API file declares', () => {
   assert.deepStrictEqual(show('public interface EmptyApi extends Base { }'), []);
   assert.deepStrictEqual(show(''), []);
 });
+
+test('the methods of a Controller file, with handler and mapping', async () => {
+  const { createMapper } = require('../public/shared/mappings');
+  const P = 'src/main/java/com/api/';
+  const files = {
+    [`${P}PaymentApiController.java`]: [
+      'package com.api;',
+      'import com.common.Paths;',
+      '@RestController',
+      '@RequestMapping("/payments")',
+      'public class PaymentApiController implements PaymentApi {',
+      '  private static final String CANCEL = "CancelCommand";',
+      '  public PaymentApiController(Bus bus) { }',
+      '  /** @CommandHandler(command = "Old") */',
+      '  @Override',
+      '  @CommandHandler(',
+      '      command = "SubmitCommand",',
+      '      validator = "SubmitValidator")',
+      '  @PostMapping(value = "/submit", params = {"a"})',
+      '  public APIResponse<PaymentResponse> paymentProcess(@Valid @RequestBody PaymentRequest request) { return null; }',
+      '  @CommandHandler(command = CANCEL) @PostMapping(Paths.CANCEL)',
+      '  public void cancel(String id) { }',
+      '  @CommandHandler(StatusCommand.class) @GetMapping("/status")',
+      '  public String status() { return ""; }',
+      '  public String refund(@RequestBody RefundRequest r) { return ""; }',
+      '  @PostMapping public void all() { }',
+      '  public void plain(@Named("x") String s) { }',
+      '  private void helper() { }',
+      '}',
+    ].join('\n'),
+    [`${P}PaymentApi.java`]: 'package com.api;\npublic interface PaymentApi {\n  @PostMapping("/refund")\n  String refund(RefundRequest request);\n}',
+    'src/main/java/com/common/Paths.java': 'package com.common;\npublic class Paths { public static final String CANCEL = "/cancel/{id}"; }',
+  };
+  const mapper = createMapper({ files: Object.keys(files), read: async p => files[p] ?? null });
+  const rows = await mapper.controllerMethods(`${P}PaymentApiController.java`);
+  assert.deepStrictEqual(rows.map(r => [r.name, r.line, r.handler && r.handler.handler, r.mapping && [r.mapping.methods.join(), r.mapping.paths.join(), r.mapping.full.join(), r.mapping.from]]), [
+    ['paymentProcess', 14, 'SubmitCommand', ['POST', '/submit', '/payments/submit', '']],
+    ['cancel', 16, 'CancelCommand', ['POST', '/cancel/{id}', '/payments/cancel/{id}', '']],
+    ['status', 18, 'StatusCommand', ['GET', '/status', '/payments/status', '']],
+    ['refund', 19, null, ['POST', '/refund', '/payments/refund', 'PaymentApi']],
+    ['all', 20, null, ['POST', '', '/payments', '']],
+    ['plain', 21, null, null],
+  ]);
+  assert.strictEqual(await mapper.controllerMethods('gone.java'), null);
+});

@@ -368,7 +368,7 @@ function typeBefore(code, at) {
   return text.slice(i).replace(/\s+/g, ' ').replace(/ ?([<>[\]]) ?/g, '$1').replace(/ ?, ?/g, ', ').replace(/>(?=\w)/g, '> ').trim();
 }
 
-// The methods a file declares, e.g. of an API interface, in the order written: [{ type, name, returns, types, line }],
+// The methods a file declares, e.g. of an API interface, in the order written: [{ type, name, nameAt, returns, types, line }],
 // type being the class or interface (Outer.Inner for a nested one), returns the type of the result and types
 // those of the parameters, without annotations and names. Constructors and private methods are left out.
 function declaredMethods(src) {
@@ -380,7 +380,7 @@ function declaredMethods(src) {
     const decl = head.slice(Math.max(head.lastIndexOf(';'), head.lastIndexOf('{'), head.lastIndexOf('}')) + 1);
     return { m, owner, hidden: /(?:^|\s)private\s/.test(decl.slice(0, decl.lastIndexOf(m.name))) };
   }).filter(({ m, owner, hidden }) => owner && !hidden && m.name !== owner.qualified.split('.').pop()).map(({ m, owner }) => ({
-    type: owner.qualified, name: m.name, returns: typeBefore(code, m.nameAt), line: m.declLine,
+    type: owner.qualified, name: m.name, nameAt: m.nameAt, returns: typeBefore(code, m.nameAt), line: m.declLine,
     types: splitTop(m.params.replace(/@[\w$.]+(?:\s*\((?:[^()]|\([^()]*\))*\))?\s*/g, ''), ',', true).map(p => p.replace(/^final\s+/, '').replace(/\s*[\w$]+((?:\[\])*)$/, '$1').trim()).filter(Boolean),
   }));
 }
@@ -444,6 +444,29 @@ function commandHandlerOf(src, method) {
   const command = attr('command') || (m[1].match(/^\s*"([^"]+)"/) || [])[1] || null;
   const line = method.startLine + head.slice(0, m.index).split('\n').length - 1;
   return command ? { command, validator: attr('validator'), line } : null;
+}
+
+// The @CommandHandler annotations of a file's methods: [{ from, to, handler, args }]; the method is the one whose
+// name is between the offsets from and to. handler: the command (else the value), a text, a constant or a class
+// (SubmitApiCommand.class -> SubmitApiCommand); '' when it names none. constant: as for mappedTypes.
+function commandHandlers(src, constant = () => null) {
+  const code = stripComments(String(src || ''));
+  const types = declaredTypes(code);
+  const out = [];
+  for (const g of annotationGroups(code)) {
+    const a = g.annotations.find(x => x.name === 'CommandHandler');
+    if (!a) continue;
+    const owner = typeAt(types, g.declOffset);
+    const parts = splitTop(a.args || '', ',').filter(Boolean);
+    const named = key => parts.map(p => p.match(new RegExp(`^${key}\\s*=\\s*([\\s\\S]+)$`))).filter(Boolean).map(m => m[1])[0];
+    const expr = named('command') || named('value') || parts.find(p => !/^\w+\s*=/.test(p)) || '';
+    const cls = /^([\w$.]+)\s*\.\s*class$/.exec(expr);
+    out.push({
+      from: g.declOffset, to: g.bodyOffset, args: (a.args || '').replace(/\s+/g, ' ').trim(),
+      handler: cls ? cls[1].split('.').pop() : expr ? textOf(expr, n => constant(n, owner ? owner.qualified : '')) : '',
+    });
+  }
+  return out;
 }
 
 // Follows an eComm API through its code. Each source is a file's text, or null if not pulled.
@@ -836,7 +859,7 @@ function componentTypes(src, constant = () => null) {
   });
 }
 
-const api = { analyse, findEndpoints, findMethods, declaredMethods, traceFlows, commandHandlerOf, routeUriTest, findRouteSections, findRouteLines, matchEndpoints, pathRank, searchIndex, mappedTypes, joinPaths, constantFields, typeAt, splitTop, textOf, findClass, findClassForBean, normaliseApi, stripComments, componentTypes };
+const api = { analyse, findEndpoints, findMethods, declaredMethods, traceFlows, commandHandlerOf, commandHandlers, routeUriTest, findRouteSections, findRouteLines, matchEndpoints, pathRank, searchIndex, mappedTypes, joinPaths, constantFields, typeAt, splitTop, textOf, findClass, findClassForBean, normaliseApi, stripComments, componentTypes };
 if (typeof module === 'object' && module.exports) module.exports = api;
 else window.eComZJava = api;
 })();

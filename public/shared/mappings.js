@@ -229,6 +229,34 @@ function createMapper({ files, read }) {
     return { rows, covers };
   }
 
+  // The methods a Controller file declares (Java.declaredMethods), each with handler (null without a
+  // @CommandHandler, else { handler, args }) and mapping: null or { methods, paths (as written on the method, constants
+  // filled in), full (with the class's path), from: the interface or parent class it is written on, or '' }.
+  async function controllerMethods(path) {
+    const file = await parse(path);
+    if (!file) return null;
+    const handlers = await evaluate(c => Java.commandHandlers(file.src, c), file);
+    const types = await mapped(file);
+    const out = [];
+    for (const d of Java.declaredMethods(file.src)) {
+      const ref = { file, type: types.find(t => t.qualified === d.type) };
+      const method = file.methods.find(x => x.nameAt === d.nameAt);
+      let mapping = null;
+      let bases = null;
+      for (const r of [ref, ...await parentsOf(ref)]) {
+        const t = r === ref ? ref.type : (await mapped(r.file)).find(x => x.qualified === r.type.qualified);
+        bases = bases || t.bases;
+        const own = r === ref ? method : sameMethod(methodsOf(r), method);
+        const m = !mapping && own && t.mapped.find(x => x.methodName === own.name && own.startLine <= x.declLine && x.declLine <= own.endLine);
+        if (m) mapping = { methods: m.methods, paths: m.paths, from: r === ref ? '' : t.name };
+      }
+      if (mapping) mapping.full = Java.joinPaths(bases, mapping.paths);
+      const h = handlers.find(x => x.from <= d.nameAt && d.nameAt < x.to);
+      out.push({ ...d, handler: h ? { handler: h.handler, args: h.args } : null, mapping });
+    }
+    return out;
+  }
+
   // ---- Components ----
 
   // Whether a type is a Camel Processor, itself or through its parent types in the repository.
@@ -401,7 +429,7 @@ function createMapper({ files, read }) {
     });
   }
 
-  return { rowsOf, merge, componentsOf, behindEndpoint };
+  return { rowsOf, merge, componentsOf, controllerMethods, behindEndpoint };
 }
 
 const api = { createMapper };
