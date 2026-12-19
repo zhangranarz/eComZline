@@ -1837,7 +1837,7 @@ const ago = t => {
 };
 
 // The route files of Endpoint methods, from the Routes indexes: the routes whose <from uri> has
-// _methodName as a whole name (as the Route matching does): in the Endpoint's repository and its family
+// _methodName as a whole name, or is direct:methodName (as the Route matching does): in the Endpoint's repository and its family
 // (without the routes of a base that are overridden), else in the first other one that has any.
 // Returns { project, repo, files: [{ file, ids, project, repo }], elsewhere } or { none: 'index' | 'match' }.
 function routeFilesFor(methodNames, project, repo) {
@@ -1845,8 +1845,8 @@ function routeFilesFor(methodNames, project, repo) {
   if (!indexes.length) return { none: 'index' };
   const names = [...new Set(methodNames.filter(Boolean))];
   if (!names.length) return { none: 'match' };
-  const rx = new RegExp(`_(?:${names.map(n => n.replace(/\$/g, '\\$')).join('|')})(?![\\w$])`);
-  const hits = indexes.flatMap(ix => ix.rows.filter(r => Camel.fromUris(r).some(u => rx.test(u))).map(r => ({ ...r, project: ix.project, repo: ix.repo })));
+  const isFor = Java.routeUriTest(names);
+  const hits = indexes.flatMap(ix => ix.rows.filter(r => Camel.fromUris(r).some(isFor)).map(r => ({ ...r, project: ix.project, repo: ix.repo })));
   if (!hits.length) return { none: 'match' };
   const family = familyFor({ project, repo });
   for (const h of hits) h.level = levelIn(family, h);
@@ -1990,8 +1990,8 @@ async function addCalledRouteFiles(results, apiPath, conn) {
   const names = [...new Set(Java.traceFlows({ endpoint: endpoint.content, endpointRows: endpointRowsOf(endpoint), apiPath }).rows.map(r => r.endpoint.name))];
   if (!names.length) return null;
   const rows = pulled.flatMap(f => Camel.parseRoutes(f.content).map(rt => ({ id: rt.id, from: rt.from, froms: Camel.fromUris(rt), calls: Camel.routeCalls(rt), beans: Camel.routeBeans(rt), line: rt.line, file: f.loc.path, project: f.loc.project, repo: f.loc.repo, key: f.key })));
-  const rx = new RegExp(`_(?:${names.map(n => n.replace(/\$/g, '\\$')).join('|')})(?![\\w$])`);
-  const start = rows.filter(r => r.key === 'route' && Camel.fromUris(r).some(u => rx.test(u)));
+  const isFor = Java.routeUriTest(names);
+  const start = rows.filter(r => r.key === 'route' && Camel.fromUris(r).some(isFor));
   if (!start.length) return null;
   const { project, repo, ref } = pulled.find(r => r.key === 'route').loc;
   const refs = referenceFilesFor(start, project, repo, pulled.map(f => ({ file: f.loc.path, project: f.loc.project, repo: f.loc.repo })), rows);
@@ -2082,7 +2082,7 @@ const routeBoxEmpty = () => parts.find(p => p.key === 'route').files.filter(f =>
 function applyRoutes(methodNames, project, repo, replace = true) {
   if (!replace && !routeBoxEmpty()) return '';
   const r = routeFilesFor(methodNames, project, repo);
-  const names = [...new Set(methodNames)].map(n => `_${n}`).join(' or ');
+  const names = [...new Set(methodNames)].flatMap(n => [`_${n}`, `direct:${n}`]).join(' or ');
   if (r.none === 'index') return '<div class="find-route">Route: no Routes index yet. Scan the repository in the <a href="#" data-tab="repo">Repository</a> tab to fill the Route box too.</div>';
   if (r.none) return `<div class="find-route">Route: no route in the Routes index has a From URI with <code>${esc(names)}</code>; the Route box is unchanged.</div>`;
   // The route files the found routes call (direct:/seda:/vm:): the Reference Files.
@@ -2281,7 +2281,7 @@ $('form').addEventListener('submit', async e => {
     const apiPath = $('api').value.trim();
 
     // Reference Files from the pulled Endpoint Files: the routes of the API's Endpoint method(s)
-    // (from "…_method"), their direct:/seda:/vm: calls followed through the pulled files and the
+    // (from "…_method" or "direct:method"), their direct:/seda:/vm: calls followed through the pulled files and the
     // Routes index; each route file reached that is not pulled yet is added as a Reference File and pulled.
     const refNote = await addCalledRouteFiles(results, apiPath, conn);
     setStatus('Looking for the API and Controller files…');
@@ -2379,7 +2379,7 @@ function render(results, apiPath, handlers = {}) {
       call: `@CommandHandler(command = "${h.command}"${h.validator ? `, validator = "${h.validator}"` : ''})`,
     });
   }
-  // Each row's route: the <route> whose <from uri="…_name"/> names its Endpoint method.
+  // Each row's route: the <route> whose <from uri="…_name"/> or "direct:name" names its Endpoint method.
   // In every Route file; each route found remembers its file (its index in routeFiles).
   const multi = routeFiles.length > 1;
   const allOk = routeFiles.map((f, i) => ({ f, i })).filter(x => x.f.content != null);
@@ -2489,11 +2489,11 @@ function render(results, apiPath, handlers = {}) {
   }
   const inFiles = mainFiles.length > 1 ? ` in ${routeOk.length} Route files matching ${mainFiles[0].pattern}` : '';
   if (byName) {
-    const missing = flows.rows.filter(r => !r.routes.length).map(r => `_${r.endpoint.name}`);
-    notes.push(`Route: found by the Endpoint method name in <from uri="…_name"/>${inFiles}.${missing.length ? ` No route for ${missing.join(', ')}.` : ''}`);
+    const missing = flows.rows.filter(r => !r.routes.length).map(r => `${r.endpoint.name}()`);
+    notes.push(`Route: found by the Endpoint method name in <from uri="…_name"/> or "direct:name"${inFiles}.${missing.length ? ` No route for ${missing.join(', ')}.` : ''}`);
   } else if (route) {
     const n = Object.values(routeHits).reduce((sum, h) => sum + h.lines.length, 0);
-    notes.push(!n ? `Route: no <from uri> ends in ${flows.rows.map(r => `_${r.endpoint.name}`).join(' or ') || 'an Endpoint method name'}, and no line matches this API.`
+    notes.push(!n ? `Route: no <from uri> is for ${flows.rows.map(r => `_${r.endpoint.name} or direct:${r.endpoint.name}`).join(' or ') || 'an Endpoint method name'}, and no line matches this API.`
       : `Route: ${n} line${n === 1 ? '' : 's'} ${route.how === 'path' ? 'with a path matching the API' : route.how === 'text' ? 'mentioning the API path' : `mentioning ${flows.classes.endpoint}`}${inFiles}.`);
   }
   $('flow-note').textContent = notes.join(' ');
@@ -3236,7 +3236,7 @@ function drawPane(key) {
     : key === 'template' ? templateMessage(view.rowTemplates[view.templateTab])
     : ranges.length ? ''
     : key === 'route' ? (view.byName && row
-      ? `No <route>${view.routeFiles.length > 1 ? ' in this file' : ''} has a <from uri> ending in _${row.endpoint.name}: showing the whole file.`
+      ? `No <route>${view.routeFiles.length > 1 ? ' in this file' : ''} has a <from uri> with _${row.endpoint.name} or direct:${row.endpoint.name}: showing the whole file.`
       : `No line in ${view.routeFiles.length > 1 ? 'this' : 'the'} Route file matches this API: showing the whole file.`)
     : row ? `No ${f.label} method for this row: showing the whole file.` : '';
   msg.hidden = !msg.textContent;

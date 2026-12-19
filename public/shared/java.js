@@ -574,9 +574,20 @@ function traceFlows({ endpoint: endpointSrc = null, api: apiSrc = null, controll
   return { rows, classes };
 }
 
-// Camel-style route files: the <route> element whose <from uri="…_name"/> names an Endpoint method,
-// e.g. <from uri="direct:xx.xx_processSubmitApi"/> for processSubmitApi(). "_name" must end there
-// (_processSubmitApiV2 is a different name); a <from> line wins over other mentions, and XML comments
+// Whether a From URI names one of some Endpoint methods: it has "_name" as a whole name
+// (direct:xx.xx_processSubmitApi), or the name is all there is (direct:verifyUserSession).
+const namesOf = names => `(?:${names.map(n => n.replace(/\$/g, '\\$&')).join('|')})`;
+const BARE = '(?:direct|direct-vm|seda|vm):(?://)?';
+function routeUriTest(names) {
+  const list = [...new Set(names.filter(Boolean))];
+  if (!list.length) return () => false;
+  const rx = new RegExp(`_${namesOf(list)}(?![\\w$])|^\\s*${BARE}${namesOf(list)}\\s*(?:\\?|$)`);
+  return uri => rx.test(String(uri || ''));
+}
+
+// Camel-style route files: the <route> element whose <from uri="…_name"/> or <from uri="direct:name"/>
+// names an Endpoint method, e.g. <from uri="direct:xx.xx_processSubmitApi"/> for processSubmitApi(). The name
+// must end there (_processSubmitApiV2 is a different name); a <from> line wins over other mentions, and XML comments
 // are ignored. Returns { [name]: [{ id, start, end, fromLine, uri }] }: the route's id and its lines.
 function findRouteSections(src, names) {
   // Blank out <!-- comments --> but keep line breaks, so line numbers stay right.
@@ -605,6 +616,9 @@ function findRouteSections(src, names) {
     let hits = lines.map((l, i) => (rx.test(l) ? i + 1 : 0)).filter(Boolean);
     const fromHits = hits.filter(n => /<from\b/i.test(lines[n - 1]));
     if (fromHits.length) hits = fromHits;
+    // The name alone counts in a <from> only: a <to uri="direct:name"/> is a call to that route.
+    const bare = [...text.matchAll(new RegExp(`<from\\b[^>]*?\\bur[il]\\s*=\\s*(["'])\\s*${BARE}${namesOf([name])}\\s*(?=\\?|\\1)`, 'g'))].map(m => lineOf(m.index + m[0].length));
+    if (bare.length) hits = [...new Set([...fromHits, ...bare])].sort((a, b) => a - b);
     const list = [];
     for (const n of hits) {
       // The innermost <route> around the line.
@@ -789,7 +803,7 @@ function componentTypes(src, constant = () => null) {
   });
 }
 
-const api = { analyse, findEndpoints, findMethods, traceFlows, commandHandlerOf, findRouteSections, findRouteLines, matchEndpoints, pathRank, searchIndex, mappedTypes, joinPaths, constantFields, typeAt, splitTop, textOf, findClass, findClassForBean, normaliseApi, stripComments, componentTypes };
+const api = { analyse, findEndpoints, findMethods, traceFlows, commandHandlerOf, routeUriTest, findRouteSections, findRouteLines, matchEndpoints, pathRank, searchIndex, mappedTypes, joinPaths, constantFields, typeAt, splitTop, textOf, findClass, findClassForBean, normaliseApi, stripComments, componentTypes };
 if (typeof module === 'object' && module.exports) module.exports = api;
 else window.eComZJava = api;
 })();

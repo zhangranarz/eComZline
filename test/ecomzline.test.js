@@ -798,6 +798,34 @@ test('the route for an Endpoint method: <from uri="…_name"/> inside a <route>'
     [{ id: 'submit.route', start: 2, end: 6, fromLine: 5, uri: 'direct:xx.xx_processSubmitApi' }]);
 });
 
+test('a route whose From URI is just the Endpoint method name', () => {
+  const { findRouteSections, routeUriTest } = require('../public/shared/java');
+  const is = routeUriTest(['verifyUserSession', 'a$b']);
+  for (const u of ['direct:verifyUserSession', 'direct://verifyUserSession', 'seda:verifyUserSession?size=5', 'direct-vm:verifyUserSession', ' vm:verifyUserSession ', 'direct:x.y_verifyUserSession', 'direct:a$b']) assert.ok(is(u), u);
+  for (const u of ['direct:verifyUserSessionV2', 'direct:verifyUserSession.old', 'direct:verifyUserSession_old', 'direct:preverifyUserSession', 'direct:x.verifyUserSession', 'direct:VerifyUserSession', 'bean:verifyUserSession', 'direct:x?name=verifyUserSession', 'direct:aXb', '', null]) assert.ok(!is(u), String(u));
+  assert.ok(!routeUriTest([])('direct:'));
+  const xml = [
+    '<routes>',
+    '  <route id="caller"><from uri="direct:login"/>',
+    '    <to uri="direct:verifyUserSession"/>',
+    '  </route>',
+    '  <!-- <route id="old"><from uri="direct:verifyUserSession"/></route> -->',
+    '  <route id="session.verify">',
+    '    <from',
+    '        uri="direct:verifyUserSession?timeout=5"/>',
+    '    <to uri="direct:audit"/>',
+    '  </route>',
+    '  <route id="v2"><from uri="direct:verifyUserSessionV2"/></route>',
+    '  <route id="r2"><from uri="direct:R2_verifyUserSession"/></route>',
+    '</routes>',
+  ].join('\n');
+  const ids = (src, n) => findRouteSections(src, [n])[n].map(x => [x.id, x.uri, x.fromLine]);
+  assert.deepStrictEqual(ids(xml, 'verifyUserSession'), [
+    ['session.verify', 'direct:verifyUserSession?timeout=5', 8], ['r2', 'direct:R2_verifyUserSession', 12]]);
+  // A file that only calls the route does not have it.
+  assert.deepStrictEqual(ids('<route id="c"><from uri="direct:login"/>\n<to uri="direct:verifyUserSession"/></route>', 'verifyUserSession'), []);
+});
+
 test('API and Controller methods with the Endpoint method\'s own name win over the calls it makes', () => {
   const ep = [
     '@RestController',
