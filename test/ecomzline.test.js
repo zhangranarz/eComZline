@@ -1769,3 +1769,17 @@ test('serviceVersionNumber in .vm and .ftl templates', () => {
   for (const [src, want] of ftl) assert.deepStrictEqual(all(src, 'a.ftl'), want, src);
   assert.deepStrictEqual(fieldValues('{\n\n"serviceVersionNumber":"2.3"}', 'serviceVersionNumber'), [{ value: '2.3', line: 3, from: '' }]);
 });
+
+test('the API File and Controller lists: files by folder and name', () => {
+  const { filesInFolders } = require('../public/shared/location');
+  const paths = [
+    'src/main/java/com/api/PaymentApi.java', 'src/main/java/com/api/v1/session/SessionApi.java', 'm/src/main/java/com/api/PaymentApiController.java',
+    'src/main/java/com/api/impl/SessionApiController.java', 'src/main/java/com/api/PaymentController.java', 'src/main/java/com/api/Api.txt',
+    'src/main/java/com/other/OtherApi.java', 'src/main/java/com/apis/MoreApi.java', 'src/main/java/com/api/PaymentApiHelper.java',
+  ];
+  const names = entry => filesInFolders(paths, [entry], '.java').map(p => p.split('/').pop());
+  assert.deepStrictEqual(names('api/*Api.java'), ['PaymentApi.java', 'SessionApi.java']);
+  assert.deepStrictEqual(names('api/*ApiController.java'), ['PaymentApiController.java', 'SessionApiController.java']);
+  assert.deepStrictEqual(names('api/*Controller.java'), ['PaymentApiController.java', 'SessionApiController.java', 'PaymentController.java']);
+  assert.strictEqual(names('api').length, 6);
+});

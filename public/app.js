@@ -573,9 +573,9 @@ $('pick-clear').addEventListener('click', () => {
 
 // ---- Repository tab: list every file of a repository and show its folders ----
 
-// The results in sub-tabs (Folders, Endpoints, Routes, Beans): one shows at a time; the choice is
+// The results in sub-tabs (Folders, Endpoint File, API File, Controller, Routes, Components, Template): one shows at a time; the choice is
 // remembered in this browser. Each sub-tab shows its count, taken from its card's state line.
-const REPO_SUBS = ['folders', 'endpoints', 'routes', 'beans', 'templates'];
+const REPO_SUBS = ['folders', 'endpoints', 'apis', 'controllers', 'routes', 'beans', 'templates'];
 function showRepoSub(name, focus = false) {
   if (!REPO_SUBS.includes(name)) name = 'folders';
   for (const k of REPO_SUBS) {
@@ -598,7 +598,7 @@ $('repo-subtabs').addEventListener('keydown', e => {
   showRepoSub(REPO_SUBS[(now + (e.key === 'ArrowRight' ? 1 : REPO_SUBS.length - 1)) % REPO_SUBS.length], true);
 });
 // The count on each sub-tab follows its card's state line ("17 files, …", "reading 2 of 6 files…").
-for (const [k, id] of [['folders', 'repo-state'], ['endpoints', 'ep-state'], ['routes', 'rm-state'], ['beans', 'bm-state'], ['templates', 'tm-state']]) {
+for (const [k, id] of [['folders', 'repo-state'], ['endpoints', 'ep-state'], ['apis', 'af-state'], ['controllers', 'cf-state'], ['routes', 'rm-state'], ['beans', 'bm-state'], ['templates', 'tm-state']]) {
   const update = () => {
     const text = $(id).textContent;
     const n = /reading/.test(text) ? '…' : ((text.match(/\d[\d,]*/) || [''])[0]);
@@ -800,6 +800,8 @@ async function scanRepository({ project, repo, folder }, conn, before, wait, pro
   $('repo-subs').hidden = false;
   showRepoSub(store.get('repoSub') || 'folders');
   drawRepoTree();
+  apiFileList.map();
+  controllerFileList.map();
   const lists = Promise.all([mapEndpoints(), mapRoutes(), processorList.map(), utilList.map()]);
   suggestFolders();
   if (wait) await lists;
@@ -1011,7 +1013,60 @@ function drawEndpointTable(scan) {
   $('ep-copy').hidden = !epRows.length;
 }
 
-// ---- The Endpoint index: the Endpoints list, remembered in this browser per Bitbucket URL and
+// ---- API File and Controller sub-tabs: Java files found by folder and file name only (nothing is read),
+// e.g. api/*Api.java: PaymentApi.java in a folder named api or any folder under it ----
+
+function fileNameList(prefix, folders, what) {
+  const el = id => $(`${prefix}-${id}`);
+  const key = `${prefix}Folder`;
+  const folderOf = r => plainPath(r.file).split('/').slice(0, -1).join('/');
+  const nameOf = r => r.file.split('/').pop();
+  // A class in the base too: the one of the extending repository is used (compared without the module).
+  const classPath = r => plainPath(r.file).replace(/^.*?(?:^|\/)src\/main\/java\//, '');
+  let rows = [];
+  function map() {
+    if (!repoScan) return;
+    const scan = repoScan;
+    const entries = el('folder').value.trim() || folders;
+    const isTest = Loc.isTestFile(scan.folder + '/');
+    rows = [scan, ...scan.parents].flatMap((s, level) => Loc.filesInFolders(s.files, folderNames(entries), '.java').filter(p => isTest || !Loc.isTestFile(p))
+      .map(p => ({ file: Family.nameFrom(scan, s, p), level })));
+    Family.markOverrides(rows, r => [classPath(r)]);
+    const byText = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+    rows.sort((a, b) => byText(nameOf(a), nameOf(b)) || a.level - b.level || byText(a.file, b.file));
+    el('table').querySelector('tbody').innerHTML = rows.map(r => `
+    <tr${r.overridden ? ' class="overridden"' : ''}>
+      <td><b>${esc(nameOf(r).replace(/\.java$/i, ''))}</b>${levelTag(scan, r)}</td>
+      <td><code class="file-path">${esc(folderOf(r)) || '/'}</code></td>
+      <td><a href="${esc(browseUrlOf(scan, r.file))}" target="_blank" rel="noopener" title="${esc(plainPath(r.file))}">${esc(nameOf(r))}</a></td>
+    </tr>`).join('');
+    el('table').hidden = el('copy').hidden = !rows.length;
+    const own = rows.filter(r => !r.level).length;
+    el('state').textContent = `${own} file${own === 1 ? '' : 's'}${baseCount(scan, rows)}`;
+    el('state').className = 'state' + (rows.length ? ' ok' : '');
+    el('note').textContent = rows.length ? '' : `No Java file fits ${quoteNames(entries)} here. Change the folder or file name (separate several with commas) and click Find files.`;
+    el('note').hidden = rows.length > 0;
+  }
+  el('folder').value = store.get(key) || folders;
+  el('folder').addEventListener('input', () => store.set(key, el('folder').value.trim()));
+  el('folder').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); map(); } });
+  el('go').addEventListener('click', map);
+  el('copy').addEventListener('click', async () => {
+    const text = [[what, 'File path', 'File', 'Repository'], ...rows.map(r => [nameOf(r).replace(/\.java$/i, ''), folderOf(r), nameOf(r), levelText(repoScan, r)])]
+      .map(cols => cols.join('\t')).join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setRepoStatus(`${rows.length} files copied (tab-separated, pastes into Excel).`);
+    } catch {
+      setRepoStatus('Clipboard not available in this browser.', true);
+    }
+  });
+  return { map };
+}
+const apiFileList = fileNameList('af', 'api/*Api.java', 'API');
+const controllerFileList = fileNameList('cf', 'api/*ApiController.java', 'Controller');
+
+// ---- The Endpoint index: the Endpoint File list, remembered in this browser per Bitbucket URL and
 // repository, so Find Endpoint (eComm tab) can look up an API without scanning again ----
 
 const EP_INDEX = 'epIndex:';
@@ -2135,7 +2190,7 @@ function findEndpoint(auto = false) {
   if (!api) { show('Type the API first.', true); return false; }
   const indexes = epIndexes($('conn-url').value);
   if (!indexes.length) {
-    show('No Endpoint index yet for this Bitbucket URL. In the <a href="#" data-tab="repo">Repository</a> tab, scan the repository: its Endpoints list becomes the index.', true);
+    show('No Endpoint index yet for this Bitbucket URL. In the <a href="#" data-tab="repo">Repository</a> tab, scan the repository: its Endpoint File list becomes the index.', true);
     return false;
   }
   const where = indexes.map(ix => `${ix.project}/${ix.repo}${ix.scanned ? '/' + ix.scanned : ''} (${ago(ix.at)})`).join(', ');

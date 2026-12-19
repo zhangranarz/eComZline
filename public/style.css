@@ -100,8 +100,8 @@ button:disabled { opacity: .6; cursor: wait; }
 .find-result > details[open] > .find-body { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
 /* Repository tab: the Endpoints mapping list. */
 .ep-folder-label { color: var(--muted); font-size: 12px; font-weight: 400; }
-#ep-folder, #rm-folder, #tm-folder, #pm-folder, #um-folder { width: 9rem; padding: 4px 10px; font-size: 13px; }
-#rm-folder, #tm-folder, #pm-folder { width: 12rem; }
+#ep-folder, #af-folder, #cf-folder, #rm-folder, #tm-folder, #pm-folder, #um-folder { width: 9rem; padding: 4px 10px; font-size: 13px; }
+#af-folder, #cf-folder, #rm-folder, #tm-folder, #pm-folder { width: 12rem; }
 #um-folder { width: 20rem; max-width: 100%; }
 .folder-more button { margin: 0 4px 4px 0; padding: 2px 10px; font-size: 12px; }
 #ep-folder { width: 20rem; max-width: 100%; }
@@ -179,7 +179,7 @@ pre { margin: 0; overflow: auto; max-height: 75vh; background: var(--code-bg); f
 .pane-code:empty { display: none; }
 /* Route pane with several Route files: a tab per file, with the selected row's count. */
 .pane-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 12px 0; border-bottom: 1px solid var(--border); background: var(--bg); }
-/* Repository tab: Folders / Endpoints / Routes / Beans as sub-tabs on top of their card. */
+/* Repository tab: Folders / Endpoint File / API File / Controller / Routes / … as sub-tabs on top of their card. */
 .subtabs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 16px; padding: 0 8px; border-bottom: 1px solid var(--border); }
 .subtab { display: inline-flex; align-items: center; gap: 6px; margin-bottom: -1px; padding: 8px 14px; border: 1px solid transparent; border-bottom: none; border-radius: 8px 8px 0 0; background: none; color: var(--muted); font-weight: 600; }
 .subtab:hover { color: var(--text); }

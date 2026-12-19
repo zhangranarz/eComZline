@@ -153,11 +153,13 @@
           <span id="repo-status" role="status"></span>
         </div>
       </form>
-      <!-- After a Pull: one sub-tab each for Folders, Endpoints, Routes and Beans (only the chosen one shows) -->
+      <!-- After a Pull: one sub-tab each for Folders, Endpoint File, API File, Controller, Routes, Components and Template (only the chosen one shows) -->
       <div id="repo-subs" hidden>
         <div id="repo-subtabs" class="subtabs" role="tablist" aria-label="Repository results">
           <button type="button" class="subtab" role="tab" id="sub-folders" data-sub="folders" aria-controls="repo-result" aria-selected="false" tabindex="-1">Folders <span class="subtab-count" id="sub-folders-count"></span></button>
-          <button type="button" class="subtab" role="tab" id="sub-endpoints" data-sub="endpoints" aria-controls="ep-result" aria-selected="false" tabindex="-1">Endpoints <span class="subtab-count" id="sub-endpoints-count"></span></button>
+          <button type="button" class="subtab" role="tab" id="sub-endpoints" data-sub="endpoints" aria-controls="ep-result" aria-selected="false" tabindex="-1">Endpoint File <span class="subtab-count" id="sub-endpoints-count"></span></button>
+          <button type="button" class="subtab" role="tab" id="sub-apis" data-sub="apis" aria-controls="af-result" aria-selected="false" tabindex="-1">API File <span class="subtab-count" id="sub-apis-count"></span></button>
+          <button type="button" class="subtab" role="tab" id="sub-controllers" data-sub="controllers" aria-controls="cf-result" aria-selected="false" tabindex="-1">Controller <span class="subtab-count" id="sub-controllers-count"></span></button>
           <button type="button" class="subtab" role="tab" id="sub-routes" data-sub="routes" aria-controls="rm-result" aria-selected="false" tabindex="-1">Routes <span class="subtab-count" id="sub-routes-count"></span></button>
           <button type="button" class="subtab" role="tab" id="sub-beans" data-sub="beans" aria-controls="bm-result" aria-selected="false" tabindex="-1">Components <span class="subtab-count" id="sub-beans-count" title="Beans in the XML files"></span></button>
           <button type="button" class="subtab" role="tab" id="sub-templates" data-sub="templates" aria-controls="tm-result" aria-selected="false" tabindex="-1">Template <span class="subtab-count" id="sub-templates-count"></span></button>
@@ -173,7 +175,7 @@
         <div id="repo-tree" class="repo-tree"></div>
       </section>
       <section id="ep-result" class="card repo-sub" data-sub="endpoints" role="tabpanel" aria-labelledby="sub-endpoints">
-        <div class="card-title rf-title">Endpoints <span id="ep-state" class="state"></span>
+        <div class="card-title rf-title">Endpoint File <span id="ep-state" class="state"></span>
           <span class="rf-all">
             <span class="ep-folder-label">Java files under folders</span>
             <input id="ep-folder" aria-label="Folder names, separated by commas" title="Folder names, separated by commas. Also: pay* (names starting with pay), base/rest (folders in a row), *Endpoint.java (file names, in any folder)" placeholder="endpoint, endpoints, controller, …" autocomplete="off">
@@ -185,6 +187,40 @@
         <div class="table-wrap">
           <table id="ep-table" hidden>
             <thead><tr><th>HTTP</th><th>API path</th><th>Endpoint</th><th>File path</th><th>File</th><th></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+      <section id="af-result" class="card repo-sub" data-sub="apis" role="tabpanel" aria-labelledby="sub-apis">
+        <div class="card-title rf-title">API File <span id="af-state" class="state"></span>
+          <span class="rf-all">
+            <span class="ep-folder-label">Java files under folders</span>
+            <input id="af-folder" aria-label="Folders and file names, separated by commas" title="api/*Api.java: the files with such a name in a folder named api, or any folder under it. Also: api (every Java file there), *Api.java (in any folder). Separate several with commas." placeholder="api/*Api.java" autocomplete="off">
+            <button id="af-go" type="button">Find files</button>
+            <button id="af-copy" type="button" hidden>Copy</button>
+          </span>
+        </div>
+        <p id="af-note" class="note" hidden></p>
+        <div class="table-wrap">
+          <table id="af-table" hidden>
+            <thead><tr><th>API</th><th>File path</th><th>File</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+      <section id="cf-result" class="card repo-sub" data-sub="controllers" role="tabpanel" aria-labelledby="sub-controllers">
+        <div class="card-title rf-title">Controller <span id="cf-state" class="state"></span>
+          <span class="rf-all">
+            <span class="ep-folder-label">Java files under folders</span>
+            <input id="cf-folder" aria-label="Folders and file names, separated by commas" title="api/*ApiController.java: the files with such a name in a folder named api, or any folder under it. Also: api (every Java file there), *ApiController.java (in any folder). Separate several with commas." placeholder="api/*ApiController.java" autocomplete="off">
+            <button id="cf-go" type="button">Find files</button>
+            <button id="cf-copy" type="button" hidden>Copy</button>
+          </span>
+        </div>
+        <p id="cf-note" class="note" hidden></p>
+        <div class="table-wrap">
+          <table id="cf-table" hidden>
+            <thead><tr><th>Controller</th><th>File path</th><th>File</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
