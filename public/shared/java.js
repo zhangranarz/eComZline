@@ -352,6 +352,23 @@ function findMethods(src) {
   return methods;
 }
 
+// The methods a file declares, e.g. of an API interface, in the order written: [{ type, name, types, line }],
+// type being the class or interface (Outer.Inner for a nested one) and types those of the parameters, without
+// annotations and names. Constructors and private methods are left out.
+function declaredMethods(src) {
+  const code = stripComments(String(src || ''));
+  const types = declaredTypes(code);
+  return findMethods(String(src || '')).map(m => {
+    const owner = typeAt(types, m.bodyStart);
+    const head = code.slice(0, m.bodyStart);
+    const decl = head.slice(Math.max(head.lastIndexOf(';'), head.lastIndexOf('{'), head.lastIndexOf('}')) + 1);
+    return { m, owner, hidden: /(?:^|\s)private\s/.test(decl.slice(0, decl.lastIndexOf(m.name))) };
+  }).filter(({ m, owner, hidden }) => owner && !hidden && m.name !== owner.qualified.split('.').pop()).map(({ m, owner }) => ({
+    type: owner.qualified, name: m.name, line: m.declLine,
+    types: splitTop(m.params.replace(/@[\w$.]+(?:\s*\((?:[^()]|\([^()]*\))*\))?\s*/g, ''), ',', true).map(p => p.replace(/^final\s+/, '').replace(/\s*[\w$]+((?:\[\])*)$/, '$1').trim()).filter(Boolean),
+  }));
+}
+
 const typeName = src => (stripComments(src).match(/\b(?:class|interface|enum|record)\s+([A-Za-z_$][\w$]*)/) || [])[1] || null;
 const samePath = (a, b) => {
   const norm = p => String(p).replace(/\{[^}]*\}/g, '{}').replace(/\/+$/, '').toLowerCase();
@@ -803,7 +820,7 @@ function componentTypes(src, constant = () => null) {
   });
 }
 
-const api = { analyse, findEndpoints, findMethods, traceFlows, commandHandlerOf, routeUriTest, findRouteSections, findRouteLines, matchEndpoints, pathRank, searchIndex, mappedTypes, joinPaths, constantFields, typeAt, splitTop, textOf, findClass, findClassForBean, normaliseApi, stripComments, componentTypes };
+const api = { analyse, findEndpoints, findMethods, declaredMethods, traceFlows, commandHandlerOf, routeUriTest, findRouteSections, findRouteLines, matchEndpoints, pathRank, searchIndex, mappedTypes, joinPaths, constantFields, typeAt, splitTop, textOf, findClass, findClassForBean, normaliseApi, stripComments, componentTypes };
 if (typeof module === 'object' && module.exports) module.exports = api;
 else window.eComZJava = api;
 })();

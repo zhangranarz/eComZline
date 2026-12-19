@@ -1783,3 +1783,40 @@ test('the API File and Controller lists: files by folder and name', () => {
   assert.deepStrictEqual(names('api/*Controller.java'), ['PaymentApiController.java', 'SessionApiController.java', 'PaymentController.java']);
   assert.strictEqual(names('api').length, 6);
 });
+
+test('the methods an API file declares', () => {
+  const { declaredMethods } = require('../public/shared/java');
+  const show = src => declaredMethods(src).map(m => `${m.type}.${m.name}(${m.types.join(', ')}):${m.line}`);
+  assert.deepStrictEqual(show([
+    'package com.api;',
+    '/** The old one: Response oldSubmit(Req r); */',
+    '@RequestMapping("/pay (v1)")',
+    'public interface PaymentApi extends BaseApi {',
+    '  String NAME = String.valueOf(1);',
+    '  // Response gone(Req r);',
+    '  @PostMapping(value = "/submit", params = {"a", "b(c)"})',
+    '  Response processSubmitApi(@Valid @RequestBody SubmitRequest request);',
+    '  ResponseEntity<Map<String, List<Item>>> find(@RequestParam(name = "q", defaultValue = "x(1)") final Map<String, Integer> q,',
+    '      String[] ids, long... rest) throws ApiException, IOException;',
+    '  Response cancel(String id);',
+    '  Response cancel(String id, int why);',
+    '  default Response ping() { return build("x"); }',
+    '  <T> T read(Class<T> type);',
+    '  private void helper() { }',
+    '  void last();',
+    '  interface Inner { int size(); }',
+    '}',
+  ].join('\n')), [
+    'PaymentApi.processSubmitApi(SubmitRequest):8',
+    'PaymentApi.find(Map<String, Integer>, String[], long...):9',
+    'PaymentApi.cancel(String):11',
+    'PaymentApi.cancel(String, int):12',
+    'PaymentApi.ping():13',
+    'PaymentApi.read(Class<T>):14',
+    'PaymentApi.last():16',
+    'PaymentApi.Inner.size():17',
+  ]);
+  assert.deepStrictEqual(show('public class XApi {\n  private final A a;\n  public XApi(A a) { this.a = a; }\n  public R go(Q q) { return a.go(q); }\n}'), ['XApi.go(Q):4']);
+  assert.deepStrictEqual(show('public interface EmptyApi extends Base { }'), []);
+  assert.deepStrictEqual(show(''), []);
+});

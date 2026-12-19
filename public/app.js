@@ -800,9 +800,8 @@ async function scanRepository({ project, repo, folder }, conn, before, wait, pro
   $('repo-subs').hidden = false;
   showRepoSub(store.get('repoSub') || 'folders');
   drawRepoTree();
-  apiFileList.map();
   controllerFileList.map();
-  const lists = Promise.all([mapEndpoints(), mapRoutes(), processorList.map(), utilList.map()]);
+  const lists = Promise.all([mapEndpoints(), apiFileList.map(), mapRoutes(), processorList.map(), utilList.map()]);
   suggestFolders();
   if (wait) await lists;
   return null;
@@ -1013,10 +1012,11 @@ function drawEndpointTable(scan) {
   $('ep-copy').hidden = !epRows.length;
 }
 
-// ---- Endpoints › API File and Controller: Java files found by folder and file name only (nothing is read),
-// e.g. api/*Api.java: PaymentApi.java in a folder named api or any folder under it ----
+// ---- Endpoints › API File and Controller: Java files found by folder and file name, e.g. api/*Api.java:
+// PaymentApi.java in a folder named api or any folder under it. The API files are read for their methods
+// (withMethods: a row per method); of the Controllers only the names are needed ----
 
-function fileNameList(prefix, folders, what) {
+function fileNameList(prefix, folders, what, withMethods = false) {
   const el = id => $(`${prefix}-${id}`);
   const key = `${prefix}Folder`;
   const folderOf = r => plainPath(r.file).split('/').slice(0, -1).join('/');
@@ -1024,17 +1024,47 @@ function fileNameList(prefix, folders, what) {
   // A class in the base too: the one of the extending repository is used (compared without the module).
   const classPath = r => plainPath(r.file).replace(/^.*?(?:^|\/)src\/main\/java\//, '');
   let rows = [];
-  function map() {
+  let runs = 0;
+  // PaymentApi.processSubmitApi(), with the parameter types when the type has several of that name.
+  const methodHtml = r => `${esc(r.type)}.<b>${esc(r.method)}</b>(${r.overloaded ? `<span class="none">${esc(r.types.join(', '))}</span>` : ''})`;
+  async function map() {
     if (!repoScan) return;
     const scan = repoScan;
+    const run = ++runs;
     const entries = el('folder').value.trim() || folders;
     const isTest = Loc.isTestFile(scan.folder + '/');
-    rows = [scan, ...scan.parents].flatMap((s, level) => Loc.filesInFolders(s.files, folderNames(entries), '.java').filter(p => isTest || !Loc.isTestFile(p))
+    const files = [scan, ...scan.parents].flatMap((s, level) => Loc.filesInFolders(s.files, folderNames(entries), '.java').filter(p => isTest || !Loc.isTestFile(p))
       .map(p => ({ file: Family.nameFrom(scan, s, p), level })));
-    Family.markOverrides(rows, r => [classPath(r)]);
+    Family.markOverrides(files, r => [classPath(r)]);
     const byText = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
-    rows.sort((a, b) => byText(nameOf(a), nameOf(b)) || a.level - b.level || byText(a.file, b.file));
-    el('table').querySelector('tbody').innerHTML = rows.map(r => `
+    files.sort((a, b) => byText(nameOf(a), nameOf(b)) || a.level - b.level || byText(a.file, b.file));
+    const failed = [];
+    const toRead = files.slice(0, MAX_LIST_FILES);
+    const found = new Map();  // file -> its methods
+    let stopped = null;
+    rows = withMethods ? [] : files;
+    if (withMethods) {
+      el('table').hidden = el('copy').hidden = el('note').hidden = true;
+      el('state').className = 'state';
+      const conn = connection();
+      stopped = await readList(prefix, toRead.map(r => r.file), () => run === runs, failed, async file => {
+        const res = await readNamed(scan, file, conn);
+        if (res.error) failed.push(`${file.split('/').pop()}: ${res.error}`);
+        else found.set(file, Java.declaredMethods(res.content));
+      });
+      if (run !== runs || repoScan !== scan) return;
+      rows = files.flatMap(r => {
+        const list = found.get(r.file) || [];
+        return list.map(m => ({ ...r, type: m.type, method: m.name, types: m.types, line: m.line, overloaded: list.filter(x => x.type === m.type && x.name === m.name).length > 1 }));
+      });
+    }
+    const mark = Loc.isCloud(scan.cfg) ? '#lines-' : '#';
+    el('table').querySelector('tbody').innerHTML = rows.map(r => withMethods ? `
+    <tr${r.overridden ? ' class="overridden"' : ''}>
+      <td title="${esc(`${r.type}.${r.method}(${r.types.join(', ')})`)}">${methodHtml(r)}${levelTag(scan, r)}</td>
+      <td><a href="${esc(browseUrlOf(scan, r.file))}${mark}${r.line}" target="_blank" rel="noopener" title="${esc(plainPath(r.file))}">${esc(nameOf(r))}:${r.line}</a></td>
+      <td><code class="file-path">${esc(folderOf(r)) || '/'}</code></td>
+    </tr>` : `
     <tr${r.overridden ? ' class="overridden"' : ''}>
       <td><b>${esc(nameOf(r).replace(/\.java$/i, ''))}</b>${levelTag(scan, r)}</td>
       <td><code class="file-path">${esc(folderOf(r)) || '/'}</code></td>
@@ -1042,28 +1072,36 @@ function fileNameList(prefix, folders, what) {
     </tr>`).join('');
     el('table').hidden = el('copy').hidden = !rows.length;
     const own = rows.filter(r => !r.level).length;
-    el('state').textContent = `${own} file${own === 1 ? '' : 's'}${baseCount(scan, rows)}`;
+    const ownFiles = new Set(rows.filter(r => !r.level).map(r => r.file)).size;
+    el('state').textContent = `${withMethods ? `${own} method${own === 1 ? '' : 's'} in ${ownFiles}` : own} file${(withMethods ? ownFiles : own) === 1 ? '' : 's'}${baseCount(scan, rows)}`;
     el('state').className = 'state' + (rows.length ? ' ok' : '');
-    el('note').textContent = rows.length ? '' : `No Java file fits ${quoteNames(entries)} here. Change the folder or file name (separate several with commas) and click Find files.`;
-    el('note').hidden = rows.length > 0;
+    const empty = [...found.values()].filter(list => !list.length).length;
+    el('note').textContent = files.length ? [
+      empty ? `${empty} file${empty === 1 ? ' declares' : 's declare'} no method.` : '',
+      listNote.incomplete(files, toRead, stopped), listNote.failed(failed),
+    ].filter(Boolean).join(' ') : `No Java file fits ${quoteNames(entries)} here. Change the folder or file name (separate several with commas) and click Find files.`;
+    el('note').className = 'note' + (failed.length ? ' error' : '');
+    el('note').hidden = !el('note').textContent;
   }
   el('folder').value = store.get(key) || folders;
   el('folder').addEventListener('input', () => store.set(key, el('folder').value.trim()));
   el('folder').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); map(); } });
-  el('go').addEventListener('click', map);
+  mapButton(prefix, map);
   el('copy').addEventListener('click', async () => {
-    const text = [[what, 'File path', 'File', 'Repository'], ...rows.map(r => [nameOf(r).replace(/\.java$/i, ''), folderOf(r), nameOf(r), levelText(repoScan, r)])]
+    const text = (withMethods
+      ? [['API', 'API Method', 'Parameters', 'File', 'Line', 'File path', 'Repository'], ...rows.map(r => [r.type, r.method, r.types.join(', '), nameOf(r), r.line, folderOf(r), levelText(repoScan, r)])]
+      : [[what, 'File path', 'File', 'Repository'], ...rows.map(r => [nameOf(r).replace(/\.java$/i, ''), folderOf(r), nameOf(r), levelText(repoScan, r)])])
       .map(cols => cols.join('\t')).join('\n');
     try {
       await navigator.clipboard.writeText(text);
-      setRepoStatus(`${rows.length} files copied (tab-separated, pastes into Excel).`);
+      setRepoStatus(`${rows.length} ${withMethods ? 'methods' : 'files'} copied (tab-separated, pastes into Excel).`);
     } catch {
       setRepoStatus('Clipboard not available in this browser.', true);
     }
   });
   return { map };
 }
-const apiFileList = fileNameList('af', 'api/*Api.java', 'API');
+const apiFileList = fileNameList('af', 'api/*Api.java', 'API', true);
 const controllerFileList = fileNameList('cf', 'api/*ApiController.java', 'Controller');
 
 // ---- The Endpoint index: the Endpoint File list, remembered in this browser per Bitbucket URL and
