@@ -229,7 +229,8 @@ function createMapper({ files, read }) {
     return { rows, covers };
   }
 
-  // The methods a Controller file declares (Java.declaredMethods), each with handlers
+  // The methods a Controller file declares (Java.declaredMethods), each with supers (the types its class
+  // extends or implements), handlers
   // ([{ kind, handler, more, text }], see Java.methodHandlers) and mapping: null or { methods, paths (as written on the method, constants
   // filled in), full (with the class's path), from: the interface or parent class it is written on, or '' }.
   async function controllerMethods(path) {
@@ -251,7 +252,7 @@ function createMapper({ files, read }) {
         if (m) mapping = { methods: m.methods, paths: m.paths, from: r === ref ? '' : t.name };
       }
       if (mapping) mapping.full = Java.joinPaths(bases, mapping.paths);
-      out.push({ ...d, handlers: handlers.filter(x => x.from <= d.nameAt && d.nameAt < x.to).map(({ from, to, ...h }) => h), mapping });
+      out.push({ ...d, supers: ref.type.supers, handlers: handlers.filter(x => x.from <= d.nameAt && d.nameAt < x.to).map(({ from, to, ...h }) => h), mapping });
     }
     return out;
   }

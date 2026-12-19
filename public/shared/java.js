@@ -793,6 +793,31 @@ function searchIndex(rows, api) {
   return matchEndpoints((rows || []).map(r => ({ ...r, paths: [r.path] })), api).map(({ paths, ...m }) => m);
 }
 
+// The API and the Controller file of an Endpoint, from the API File and Controller lists (Repository tab): those with a
+// method of the Endpoint method's name. apis, controllers: [{ type, name, file, project, repo, level, supers }], a row per
+// method. Of several files: those with the Endpoint's own word (PaymentEndpoint: PaymentApi), then the Controller that
+// belongs to the API (implements it, or PaymentApi…) and the other way round, then those of the lowest level.
+// Returns { api, controller }: each null, { row, sure } (sure: it has the Endpoint's own word, or belongs to
+// the other one that has) or { several: rows }.
+const ownWord = cls => String(cls || '').split('.').pop().replace(/(Impl)$/, '').replace(/(RestEndpoint|Endpoint|RestResource|Resource|Rest|ApiController|Controller|Api|API)$/, '').toLowerCase();
+function findApiFiles(apis, controllers, names, endpointCls) {
+  const filesOf = rows => [...new Map((rows || []).filter(r => names.includes(r.name)).map(r => [`${r.project}/${r.repo}/${r.file}`, r])).values()];
+  const word = ownWord(endpointCls);
+  const narrow = (rows, test) => { const fits = rows.filter(test); return fits.length ? fits : rows; };
+  const belongs = (c, a) => (c.supers || []).some(s => s.split('.').pop() === a.type.split('.').pop()) || ownWord(c.type) === ownWord(a.type);
+  const lowest = rows => { const n = Math.min(...rows.map(r => r.level || 0)); return rows.filter(r => (r.level || 0) === n); };
+  const own = r => !!word && ownWord(r.type) === word;
+  let a = narrow(filesOf(apis), own), c = narrow(filesOf(controllers), own);
+  if (a.length === 1) c = narrow(c, x => belongs(x, a[0]));
+  else if (c.length === 1) a = narrow(a, x => belongs(c[0], x));
+  a = lowest(a);
+  c = lowest(c);
+  if (a.length === 1) c = narrow(c, x => belongs(x, a[0]));
+  const pair = a.length === 1 && c.length === 1 && belongs(c[0], a[0]) && (own(a[0]) || own(c[0]));
+  const result = rows => (rows.length === 1 ? { row: rows[0], sure: own(rows[0]) || pair } : rows.length ? { several: rows } : null);
+  return { api: result(a), controller: result(c) };
+}
+
 // The Components index (Repository tab, Processor list: { name, cls, file, line }, name null without
 // @Component) searched for a class. Both return { row } for one match, { several: rows } when more
 // than one class fits (never a guess), or null.
@@ -871,7 +896,7 @@ function componentTypes(src, constant = () => null) {
   });
 }
 
-const api = { analyse, findEndpoints, findMethods, declaredMethods, traceFlows, commandHandlerOf, methodHandlers, routeUriTest, findRouteSections, findRouteLines, matchEndpoints, pathRank, searchIndex, mappedTypes, joinPaths, constantFields, typeAt, splitTop, textOf, findClass, findClassForBean, normaliseApi, stripComments, componentTypes };
+const api = { analyse, findEndpoints, findMethods, declaredMethods, traceFlows, commandHandlerOf, methodHandlers, routeUriTest, findRouteSections, findRouteLines, matchEndpoints, pathRank, searchIndex, findApiFiles, mappedTypes, joinPaths, constantFields, typeAt, splitTop, textOf, findClass, findClassForBean, normaliseApi, stripComments, componentTypes };
 if (typeof module === 'object' && module.exports) module.exports = api;
 else window.eComZJava = api;
 })();

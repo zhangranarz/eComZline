@@ -1057,6 +1057,7 @@ function methodList(prefix, folders, columns, read) {
     });
     if (run !== runs || repoScan !== scan) return;
     rows = files.flatMap(r => (found.get(r.file) || []).map(m => ({ ...m, ...r })));
+    const saved = saveMethodIndex(prefix, scan, rows);
     const mark = Loc.isCloud(scan.cfg) ? '#lines-' : '#';
     el('table').querySelector('tbody').innerHTML = rows.map(r => `
     <tr${r.overridden ? ' class="overridden"' : ''}>
@@ -1072,6 +1073,7 @@ function methodList(prefix, folders, columns, read) {
     el('state').className = 'state' + (rows.length ? ' ok' : '');
     const empty = [...found.values()].filter(list => !list.length).length;
     el('note').textContent = files.length ? [
+      !rows.length ? '' : saved ? 'Saved: Find Endpoint in the eComm tab fills the APIController box from it.' : listNote.unsaved(false),
       empty ? `${empty} file${empty === 1 ? ' declares' : 's declare'} no method.` : '',
       listNote.incomplete(files, toRead, stopped), listNote.failed(failed),
     ].filter(Boolean).join(' ') : `No Java file fits ${quoteNames(entries)} here. Change the folder or file name (separate several with commas) and click Find files.`;
@@ -1147,6 +1149,23 @@ function saveRmIndex(scan, folder, rows) {
   return saveIndex(rmIndexKey(scan.cfg.baseUrl, scan.project, scan.repo), data);
 }
 const rmIndexes = baseUrl => savedIndexes('ecomzline.' + rmIndexKey(baseUrl, '', '').slice(0, -1));
+
+// The API File and Controller lists, saved the same way (afIndex, cfIndex), with the files of the bases but
+// without overridden ones: Find Endpoint and Pull use them to fill the APIController box. Files are named as in shared/family.js.
+const methodIndexKey = (prefix, baseUrl, project, repo) => prefix + epIndexKey(baseUrl, project, repo).slice(2);
+function saveMethodIndex(prefix, scan, rows) {
+  const data = { project: scan.project, repo: scan.repo, scanned: scan.folder, at: Date.now(),
+    rows: rows.filter(r => !r.overridden).map(({ type, name, line, file, supers }) => ({ type, name, line, file, supers })) };
+  return saveIndex(methodIndexKey(prefix, scan.cfg.baseUrl, scan.project, scan.repo), data);
+}
+// The rows of one of these lists for a family: those of its repositories, else of every other one; each with
+// where its file is ({ project, repo, file, level }). null when there is no such list at all.
+function methodRows(prefix, family) {
+  const indexes = savedIndexes('ecomzline.' + methodIndexKey(prefix, $('conn-url').value, '', '').slice(0, -1));
+  if (!indexes.length) return null;
+  const rows = indexes.flatMap(ix => ix.rows.map(x => { const w = Family.locate(x.file, ix); return { ...x, file: w.path, project: w.project, repo: w.repo, level: levelIn(family, w) }; }));
+  return { mine: rows.filter(x => x.level < family.length), others: rows.filter(x => x.level >= family.length) };
+}
 
 // The Beans list, saved the same way: bean ids -> the XML file that defines them, for the Reference Files.
 const bmIndexKey = (baseUrl, project, repo) => 'bm' + epIndexKey(baseUrl, project, repo).slice(2);
@@ -2134,14 +2153,86 @@ async function addCalledRouteFiles(results, apiPath, conn) {
 // ---- The APIController box, filled in from the Endpoint during Pull ----
 
 const apictlRows = () => parts.find(p => p.key === 'apictl').files;
+const emptyApictl = () => apictlRows().filter(f => !f.name.value.trim() && !f.url.value.trim());
+
+// The empty API and Controller Files filled in from the API File and Controller lists: the files with a method of
+// the Endpoint method's name (Java.findApiFiles). endpoint: { project, repo, file, cls }. Files filled in stay.
+// sureOnly: not those that fit by the method name only.
+// Returns { html, filled: [{ f, at: { path, project, repo } }] }.
+function fillFromLists(names, endpoint, sureOnly = false) {
+  const none = { html: '', filled: [] };
+  const empty = emptyApictl();
+  if (!empty.length || !names.length) return none;
+  const box = parts.find(p => p.key === 'apictl');
+  const family = familyFor(endpoint);
+  const boxRepo = { project: box.$('project').value.trim(), repo: box.$('repo').value.trim() };
+  const partly = empty.length < apictlRows().length;
+  if (partly && !family.some(r => Family.sameRepo(r, boxRepo))) return none;
+  const lists = { api: methodRows('af', family), controller: methodRows('cf', family) };
+  if (!lists.api && !lists.controller) return { ...none, noList: true };
+  const notEndpoint = r => !(Family.sameRepo(r, endpoint) && r.file === endpoint.file);
+  const rowsOf = list => { const fits = rows => rows.filter(r => names.includes(r.name) && notEndpoint(r)); return list ? (fits(list.mine).length ? fits(list.mine) : fits(list.others)) : []; };
+  const found = Java.findApiFiles(rowsOf(lists.api), rowsOf(lists.controller), names, endpoint.cls);
+  const hits = empty.filter(f => found[f.key] && found[f.key].row && (found[f.key].sure || !sureOnly));
+  const home = family[0];
+  if (!partly && hits.length) {
+    box.$('project').value = home.project;
+    box.$('repo').value = home.repo;
+  }
+  const filled = hits.map(f => {
+    const { row } = found[f.key];
+    setFileRow(box, f, { file: row.file, project: row.project, repo: row.repo }, '.java');
+    return { f, at: { path: row.file, project: row.project, repo: row.repo }, row, sure: found[f.key].sure };
+  });
+  if (filled.length) {
+    refreshBox(box, filled.map(x => x.f));
+    rememberFilled(box, filled.map(x => x.f));
+  }
+  const method = esc(names.join(', '));
+  const several = empty.filter(f => found[f.key] && found[f.key].several).map(f => ` ${f.title}: ${found[f.key].several.length} files have ${method}(), so none was chosen: ${found[f.key].several.slice(0, 8).map(r => `<code>${esc(r.file.split('/').pop())}</code>`).join(', ')}.`).join('');
+  const missing = empty.filter(f => !found[f.key]).map(f => f.title);
+  return {
+    filled,
+    html: (filled.length ? `APIController: ${filled.map(({ f }) => f.title).join(' and ')} filled in from the Repository lists, by the method ${method}(): ${filled.map(({ at, row, sure }) =>
+      `<code>${esc(at.path.split('/').pop())}</code> (line ${row.line}${sure ? '' : '; only the method name fits: check it'}${Family.sameRepo(at, home) ? '' : `; in ${esc(at.repo)}`})`).join(', ')}.` : `APIController: nothing filled in from the Repository lists.`) + several +
+      (missing.length ? ` No ${missing.join(' or ')} in the lists has ${method}().` : ''),
+  };
+}
+
+// For Find Endpoint: the line about the API and Controller Files. m: the Endpoint's row.
+function applyApiFiles(names, m) {
+  const r = fillFromLists([...new Set(names)], m);
+  if (r.noList) return '<div class="find-route">APIController: no API File or Controller list yet. Scan the repository in the <a href="#" data-tab="repo">Repository</a> tab to fill the APIController box too.</div>';
+  return r.html ? `<div class="find-route">${r.html}</div>` : '';
+}
+
 // After the Endpoint and Route files are pulled: the empty API and Controller Files, found from the
 // Endpoint's code (Mappings.behindEndpoint), filled in and pulled into `results`. Returns a line of HTML, or ''.
 async function addApiController(results, apiPath, conn) {
   const endpoint = results.find(r => r.key === 'endpoint' && r.content != null && r.loc);
-  const empty = apictlRows().filter(f => !f.name.value.trim() && !f.url.value.trim());
-  if (!endpoint || !empty.length) return '';
+  if (!endpoint || !emptyApictl().length) return '';
   const names = [...new Set(Java.traceFlows({ endpoint: endpoint.content, endpointRows: endpointRowsOf(endpoint), apiPath }).rows.map(r => r.endpoint.name))];
   if (!names.length || !apiPath) return '';
+  // The API File and Controller lists first, then the Endpoint's code, then what fits in the lists by the method name only.
+  const apictl = parts.find(p => p.key === 'apictl');
+  const cfgOf = w => ({ ...conn, project: w.project, repo: w.repo, branch: Family.sameRepo(w, endpoint.loc) ? endpoint.loc.ref : '' });
+  const { project, repo, path } = endpoint.loc;
+  const fromLists = async sureOnly => {
+    const list = fillFromLists(names, { project, repo, file: path, cls: path.split('/').pop().replace(/\.java$/i, '') }, sureOnly);
+    results.push(...await Promise.all(list.filled.map(({ f, at }) => fetchFile({ key: f.key, label: f.label, url: at.path, part: apictl }, cfgOf(at), conn))));
+    return list.filled.length ? list.html : '';
+  };
+  const sure = await fromLists(true);
+  const before = emptyApictl().length;
+  const code = before ? await addFromCode(results, names, endpoint, cfgOf, conn) : '';
+  const codeFound = emptyApictl().length < before;
+  const unsure = await fromLists(false);
+  return [sure, codeFound || !(sure || unsure) ? code : '', unsure].filter(Boolean).join(' ');
+}
+
+// The API and Controller Files still empty, from the code: see Mappings.behindEndpoint.
+async function addFromCode(results, names, endpoint, cfgOf, conn) {
+  const empty = emptyApictl();
   // One box, one repository: a file typed in from another one stays alone.
   const box = parts.find(p => p.key === 'apictl');
   const family = familyFor(endpoint.loc);
@@ -2158,7 +2249,6 @@ async function addApiController(results, apiPath, conn) {
   for (const f of routes) for (const r of Camel.parseRoutes(f.content)) walk(r.steps);
 
   // Files named as in shared/family.js, seen from the repository being traced.
-  const cfgOf = w => ({ ...conn, project: w.project, repo: w.repo, branch: Family.sameRepo(w, endpoint.loc) ? endpoint.loc.ref : '' });
   const start = Family.nameFrom(home, endpoint.loc, endpoint.loc.path);
   const { files, complete } = await familyFinder(family, conn, endpoint.loc);
   const mapper = Mappings.createMapper({
@@ -2274,7 +2364,7 @@ function findEndpoint(auto = false) {
     fillEndpointBox(m.project, m.repo, m.file, m.top);
     const verbs = [...new Set(best.map(x => x.methods).filter(Boolean))].join(', ');
     const methods = [...new Set(best.map(x => `${x.cls}.${x.method}()`))].map(esc).join(', ');
-    const routes = applyRoutes(best.map(x => x.method), m.project, m.repo, !auto);
+    const routes = applyRoutes(best.map(x => x.method), m.project, m.repo, !auto) + applyApiFiles(best.map(x => x.method), m);
     show(`Found <code>${esc(m.path)}</code>${verbs ? ` (${esc(verbs)})` : ''}: <b>${methods}</b> in <code>${esc(m.project)}/${esc(m.repo)}/${esc(m.file)}</code>` +
       ` (${m.match === 'exact' ? 'exact match' : 'matches end of API'}). The Endpoint box is filled in${auto ? '' : '; Pull from Bitbucket when ready'}.${others ? ` ${others} more mapping${others === 1 ? '' : 's'} of this path outside an endpoint folder: ${esc([...new Set(top.filter(x => !best.includes(x)).map(x => `${x.cls}.${x.method}()`))].join(', '))}.` : ''}${routes}`);
     return true;
@@ -2294,7 +2384,7 @@ $('find-ep-result').addEventListener('click', e => {
   if (!b) return;
   const m = findMatches[Number(b.dataset.i)];
   fillEndpointBox(m.project, m.repo, m.file, m.top);
-  const routes = applyRoutes([m.method], m.project, m.repo);
+  const routes = applyRoutes([m.method], m.project, m.repo) + applyApiFiles([m.method], m);
   showFindResult(`Using <b>${esc(m.cls)}.${esc(m.method)}()</b> in <code>${esc(m.project)}/${esc(m.repo)}/${esc(m.file)}</code>. The Endpoint box is filled in; Pull from Bitbucket when ready.${routes}`);
   $('files-section').open = true;
 });

@@ -1893,3 +1893,21 @@ test('the handler annotations of methods', () => {
     ['// @CommandHandler(command = "Old")\n  @PostMapping("/x")', []],
   ]) assert.deepStrictEqual(of(ann), want, ann);
 });
+
+test('the API and Controller files of an Endpoint method, from the Repository lists', () => {
+  const { findApiFiles } = require('../public/shared/java');
+  const row = (type, name, level = 0, supers = []) => ({ type, name, file: `api/${type}.java`, project: 'P', repo: level ? 'base' : 'app', level, supers });
+  const show = x => (!x ? null : x.row ? `${x.row.type}@${x.row.level}${x.sure ? '' : '?'}` : x.several.map(r => r.type).join('|'));
+  const find = (apis, ctls, cls = 'PaymentEndpoint', names = ['submit']) => { const r = findApiFiles(apis, ctls, names, cls); return [show(r.api), show(r.controller)]; };
+  const A = row('PaymentApi', 'submit'), C = row('PaymentApiController', 'submit', 0, ['PaymentApi']);
+  assert.deepStrictEqual(find([A, row('PaymentApi', 'cancel'), row('CardApi', 'cancel')], [C]), ['PaymentApi@0', 'PaymentApiController@0']);
+  assert.deepStrictEqual(find([row('CardApi', 'submit'), A], [row('CardApiController', 'submit'), C]), ['PaymentApi@0', 'PaymentApiController@0'], 'the Endpoint\'s own word');
+  assert.deepStrictEqual(find([A, A], []), ['PaymentApi@0', null], 'overloads are one file');
+  assert.deepStrictEqual(find([row('MoneyApi', 'submit')], [row('CardController', 'submit'), row('CashController', 'submit', 0, ['com.x.MoneyApi'])]), ['MoneyApi@0?', 'CashController@0?'], 'the Controller implementing the API');
+  assert.deepStrictEqual(find([row('AApi', 'submit'), row('BApi', 'submit')], [row('BApiController', 'submit')]), ['BApi@0?', 'BApiController@0?']);
+  assert.deepStrictEqual(find([row('AApi', 'submit'), row('BApi', 'submit')], []), ['AApi|BApi', null], 'never a guess');
+  assert.deepStrictEqual(find([row('AApi', 'submit', 1), row('BApi', 'submit')], []), ['BApi@0?', null], 'the extending repository first');
+  assert.deepStrictEqual(find([A], [row('PayCtl', 'submit', 0, ['PaymentApi'])]), ['PaymentApi@0', 'PayCtl@0']);
+  assert.deepStrictEqual(find([A], [C], 'PaymentEndpoint', ['other']), [null, null]);
+  assert.deepStrictEqual(find([], []), [null, null]);
+});
