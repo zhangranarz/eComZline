@@ -3,7 +3,7 @@ package com.spl.core.processor;
 import org.apache.camel.Exchange;
 import org.springframework.stereotype.Component;
 
-/** Writes the audit line (demo file for StoryZLine; not real code). */
+/** Writes the audit line (demo file for eComZline; not real code). */
 @Component("splAudit")
 public class SplAuditProcessor extends BaseSplProcessor {
 

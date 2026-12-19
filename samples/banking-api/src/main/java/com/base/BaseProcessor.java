@@ -3,7 +3,7 @@ package com.base;
 import org.apache.camel.Exchange;
 import org.apache.camel.Processor;
 
-/** What the v3 processors share (demo file for StoryZLine; not real code). */
+/** What the v3 processors share (demo file for eComZline; not real code). */
 public abstract class BaseProcessor implements Processor {
 
     @Override

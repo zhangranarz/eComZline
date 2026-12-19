@@ -1,7 +1,7 @@
 package com.processing.impl;
 
 /**
- * Cancels a payment at the host (demo file for StoryZLine; not real code).
+ * Cancels a payment at the host (demo file for eComZline; not real code).
  * Named by @CommandHandler(command = "CancelApiCommand") on PaymentController.processCancelApi().
  */
 public class CancelApiCommand implements Command<CancelRequest, CancelResult> {

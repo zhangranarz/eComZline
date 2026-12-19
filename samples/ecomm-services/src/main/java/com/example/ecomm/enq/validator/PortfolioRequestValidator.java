@@ -3,7 +3,7 @@ package com.example.ecomm.enq.validator;
 import java.util.List;
 
 /**
- * Request checks for customer portfolios (demo file for StoryZLine; not real code).
+ * Request checks for customer portfolios (demo file for eComZline; not real code).
  */
 public final class PortfolioRequestValidator {
 

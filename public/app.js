@@ -1,21 +1,31 @@
 'use strict';
 
 const $ = id => document.getElementById(id);
-const Loc = window.StoryZLocation;
-const Java = window.StoryZJava;
-const XL = window.StoryZExcel;
-const Diagram = window.StoryZDiagram;
-const Camel = window.StoryZCamel;
-const Mappings = window.StoryZMappings;
-const Family = window.StoryZFamily;
-const Template = window.StoryZTemplate;
+const Loc = window.eComZLocation;
+const Java = window.eComZJava;
+const XL = window.eComZExcel;
+const Diagram = window.eComZDiagram;
+const Camel = window.eComZCamel;
+const Mappings = window.eComZMappings;
+const Family = window.eComZFamily;
+const Template = window.eComZTemplate;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// The tool was called StoryZLine before: what that version saved in this browser moves to the new names, once.
+try {
+  for (const old of Object.keys(localStorage).filter(k => k.startsWith('storyzline.'))) {
+    const key = 'ecomzline.' + old.slice('storyzline.'.length);
+    const value = localStorage.getItem(old);
+    localStorage.removeItem(old);  // first, as there may be no room for both
+    try { if (localStorage.getItem(key) === null) localStorage.setItem(key, value); } catch { localStorage.setItem(old, value); }
+  }
+} catch { /* storage unavailable */ }
 
 // Remember the last inputs per browser, purely as a convenience.
 const store = {
-  get(k) { try { return localStorage.getItem('storyzline.' + k) || ''; } catch { return ''; } },
-  set(k, v) { try { localStorage.setItem('storyzline.' + k, v); return true; } catch { return false; /* unavailable, or full */ } },
-  remove(k) { try { localStorage.removeItem('storyzline.' + k); } catch { /* storage unavailable */ } },
+  get(k) { try { return localStorage.getItem('ecomzline.' + k) || ''; } catch { return ''; } },
+  set(k, v) { try { localStorage.setItem('ecomzline.' + k, v); return true; } catch { return false; /* unavailable, or full */ } },
+  remove(k) { try { localStorage.removeItem('ecomzline.' + k); } catch { /* storage unavailable */ } },
   json(k) { try { return JSON.parse(this.get(k) || 'null'); } catch { return null; } },
 };
 // Login fields remembered between visits. The password is deliberately not in this list.
@@ -548,7 +558,7 @@ $('conn-url-select').addEventListener('change', e => {
 });
 $('conn-url').addEventListener('input', refreshAll);
 
-$('pick-template').addEventListener('click', () => saveFile('storyzline-list.csv', XL.TEMPLATE_CSV, 'text/csv'));
+$('pick-template').addEventListener('click', () => saveFile('ecomzline-list.csv', XL.TEMPLATE_CSV, 'text/csv'));
 
 $('pick-clear').addEventListener('click', () => {
   store.remove('pickList');
@@ -1023,7 +1033,7 @@ function saveRmIndex(scan, folder, rows) {
   };
   return saveIndex(rmIndexKey(scan.cfg.baseUrl, scan.project, scan.repo), data);
 }
-const rmIndexes = baseUrl => savedIndexes('storyzline.' + rmIndexKey(baseUrl, '', '').slice(0, -1));
+const rmIndexes = baseUrl => savedIndexes('ecomzline.' + rmIndexKey(baseUrl, '', '').slice(0, -1));
 
 // The Beans list, saved the same way: bean ids -> the XML file that defines them, for the Reference Files.
 const bmIndexKey = (baseUrl, project, repo) => 'bm' + epIndexKey(baseUrl, project, repo).slice(2);
@@ -1031,7 +1041,7 @@ function saveBmIndex(scan, rows) {
   const data = { project: scan.project, repo: scan.repo, scanned: scan.folder, at: Date.now(), rows: rows.filter(r => r.cls).map(({ id, cls, line, file, profile, chain }) => ({ id, cls, line, file, profile, chain })) };
   return saveIndex(bmIndexKey(scan.cfg.baseUrl, scan.project, scan.repo), data);
 }
-const bmIndexes = baseUrl => savedIndexes('storyzline.' + bmIndexKey(baseUrl, '', '').slice(0, -1));
+const bmIndexes = baseUrl => savedIndexes('ecomzline.' + bmIndexKey(baseUrl, '', '').slice(0, -1));
 
 // The Processor and Util lists, saved the same way (Components index): the Route flow looks a bean name up
 // here when no pulled XML file defines it, and a class whose Java file is not where its XML says.
@@ -1046,7 +1056,7 @@ function saveComponentIndex(prefix, scan, rows) {
 
 // The Processor and Util lists of each repository as one: a class that is in both counts once, as
 // Processor. Each row has list: 'Processor' or 'Util'. all: both lists are there, of this version.
-const listIndexes = (prefix, baseUrl) => savedIndexes('storyzline.' + componentIndexKey(prefix, baseUrl, '', '').slice(0, -1));
+const listIndexes = (prefix, baseUrl) => savedIndexes('ecomzline.' + componentIndexKey(prefix, baseUrl, '', '').slice(0, -1));
 function allComponentIndexes(baseUrl) {
   const of = prefix => listIndexes(prefix, baseUrl);
   const utils = of('um');
@@ -1101,11 +1111,11 @@ function componentDef(name, routeFile, line) {
 
 // Every saved index for a Bitbucket URL.
 function epIndexes(baseUrl) {
-  return savedIndexes('storyzline.' + epIndexKey(baseUrl, '', '').slice(0, -1));
+  return savedIndexes('ecomzline.' + epIndexKey(baseUrl, '', '').slice(0, -1));
 }
 const pageIndexes = new Map();  // key -> the index, of the lists made since the page was loaded
 function saveIndex(key, data) {
-  pageIndexes.set('storyzline.' + key, data);
+  pageIndexes.set('ecomzline.' + key, data);
   if (store.set(key, JSON.stringify(data))) return true;
   store.remove(key);  // an older one would be wrong
   return false;
@@ -3334,7 +3344,7 @@ fetch('/api/config').then(r => r.json()).then(c => {
   for (const [k, id] of Object.entries(CONN_FIELDS)) if (!$(id).value && c[k]) $(id).value = c[k];
   updateState();
   refreshAll();
-}).catch(() => setConnStatus('Server not reachable. Is StoryZLine running?', true));
+}).catch(() => setConnStatus('Server not reachable. Is eComZline running?', true));
 
 const savedList = store.json('pickList');
 if (savedList && Array.isArray(savedList.entries) && savedList.entries.length) loadPickList(savedList);

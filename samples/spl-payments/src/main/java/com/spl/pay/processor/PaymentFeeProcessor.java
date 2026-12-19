@@ -4,7 +4,7 @@ import com.spl.core.processor.BaseSplProcessor;
 import org.apache.camel.Exchange;
 import org.springframework.stereotype.Component;
 
-/** A Processor through its parent in spl-core (demo file for StoryZLine; not real code). */
+/** A Processor through its parent in spl-core (demo file for eComZline; not real code). */
 @Component("paymentFee")
 public class PaymentFeeProcessor extends BaseSplProcessor {
 

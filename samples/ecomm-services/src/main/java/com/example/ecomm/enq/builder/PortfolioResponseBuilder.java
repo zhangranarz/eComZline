@@ -7,7 +7,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
 /**
- * Turns host results into API responses (demo file for StoryZLine; not real code).
+ * Turns host results into API responses (demo file for eComZline; not real code).
  */
 public final class PortfolioResponseBuilder {
 

@@ -2,7 +2,7 @@ package com.spl.core.processor;
 
 import org.apache.camel.Exchange;
 
-/** The default limit (demo file for StoryZLine; not real code). */
+/** The default limit (demo file for eComZline; not real code). */
 public class LimitProcessor extends BaseSplProcessor {
 
     @Override

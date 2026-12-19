@@ -3,7 +3,7 @@ package com.rest;
 import com.contract.StatementContract;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Implements the mappings of StatementContract (demo file for StoryZLine; not real code). */
+/** Implements the mappings of StatementContract (demo file for eComZline; not real code). */
 @RestController
 public class StatementResource implements StatementContract {
 

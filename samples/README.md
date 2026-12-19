@@ -1,11 +1,11 @@
 # Demo kit
 
-Try StoryZLine without a real Bitbucket: a pretend Bitbucket serves the sample Route, Endpoint, API, Controller and Command files in this folder.
+Try eComZline without a real Bitbucket: a pretend Bitbucket serves the sample Route, Endpoint, API, Controller and Command files in this folder.
 
 ## Start
 
 1. In one window: `python tools/mock_bitbucket.py` (or your own `python.exe` with the full path). It listens on http://127.0.0.1:5199.
-2. In another: start StoryZLine as usual (`start.cmd`, or `python server.py --open`).
+2. In another: start eComZline as usual (`start.cmd`, or `python server.py --open`).
 3. **⚙ Settings**: click **Load** and choose `samples/demo-list.csv`, or type URL `http://127.0.0.1:5199`. Use any user ID and any password (the password `wrong` shows a failed login). Click **Log in**.
 
 ## Try a repository with a base

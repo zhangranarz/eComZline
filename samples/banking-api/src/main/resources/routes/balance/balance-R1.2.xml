@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Demo Camel route file for StoryZLine (release 1.2 of the balance route): invented, not a real application's. -->
+<!-- Demo Camel route file for eComZline (release 1.2 of the balance route): invented, not a real application's. -->
 <routes xmlns="http://camel.apache.org/schema/spring">
 
     <route id="R1.2_getBalance">

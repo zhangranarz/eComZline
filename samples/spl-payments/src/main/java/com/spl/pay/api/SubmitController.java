@@ -3,7 +3,7 @@ package com.spl.pay.api;
 import com.spl.core.api.SubmitApi;
 import org.springframework.stereotype.Component;
 
-/** Implements the interface of spl-core; its Command is there too (demo file for StoryZLine; not real code). */
+/** Implements the interface of spl-core; its Command is there too (demo file for eComZline; not real code). */
 @Component
 public class SubmitController implements SubmitApi {
 

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Demo Camel context for StoryZLine, directly under resources (not under routes): invented, not a real application's. -->
+<!-- Demo Camel context for eComZline, directly under resources (not under routes): invented, not a real application's. -->
 <beans xmlns="http://www.springframework.org/schema/beans">
 
     <bean id="healthProbe" class="com.base.service.HealthProbe"/>

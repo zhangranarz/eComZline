@@ -60,7 +60,7 @@ function effectiveCfg(conn) {
   return c;
 }
 
-// Only the StoryZLine page itself may call the API. This stops other websites open in the
+// Only the eComZline page itself may call the API. This stops other websites open in the
 // same browser from using this server (and the login) through cross-site or DNS-rebinding requests.
 function fromOwnPage(req) {
   const host = (req.headers.host || '').toLowerCase();
@@ -90,7 +90,7 @@ function serveStatic(req, res) {
 const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'POST' && req.url.startsWith('/api/')) {
-      if (!fromOwnPage(req)) return send(res, 403, { error: 'Requests must come from the StoryZLine page.' });
+      if (!fromOwnPage(req)) return send(res, 403, { error: 'Requests must come from the eComZline page.' });
       if (req.url === '/api/get') return await handleGet(req, res);
       return send(res, 404, { error: 'Not found' });
     }
@@ -112,7 +112,7 @@ const server = http.createServer(async (req, res) => {
 
 if (require.main === module) {
   server.listen(PORT, HOST, () => {
-    console.log(`StoryZLine running at http://${HOST}:${PORT}`);
+    console.log(`eComZline running at http://${HOST}:${PORT}`);
   });
 }
 

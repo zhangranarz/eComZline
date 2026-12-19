@@ -5,7 +5,7 @@ import com.base.BeanNames;
 import org.apache.camel.Exchange;
 import org.springframework.stereotype.Component;
 
-/** Tells the customer (demo file for StoryZLine; not real code). Its name is a constant; it is a Processor through BaseProcessor. */
+/** Tells the customer (demo file for eComZline; not real code). Its name is a constant; it is a Processor through BaseProcessor. */
 @Component(BeanNames.NOTIFY_CUSTOMER)
 public class NotifyProcessor extends BaseProcessor {
 

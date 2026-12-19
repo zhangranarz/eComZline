@@ -4,7 +4,7 @@ import org.apache.camel.Exchange;
 import org.apache.camel.Processor;
 import org.springframework.stereotype.Component;
 
-/** Adds the remittance fee (demo file for StoryZLine; not real code). A processor in a folder named after the business. */
+/** Adds the remittance fee (demo file for eComZline; not real code). A processor in a folder named after the business. */
 @Component("remittanceFee")
 public class RemittanceFeeProcessor implements Processor {
 

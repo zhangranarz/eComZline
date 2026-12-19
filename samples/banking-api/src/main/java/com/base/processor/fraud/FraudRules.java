@@ -1,6 +1,6 @@
 package com.base.processor.fraud;
 
-/** Fraud scoring rules used by FraudScoreProcessor (demo file for StoryZLine; neither a component nor a Processor). */
+/** Fraud scoring rules used by FraudScoreProcessor (demo file for eComZline; neither a component nor a Processor). */
 final class FraudRules {
 
     private FraudRules() {

@@ -1,6 +1,6 @@
 package com.common;
 
-/** Paths shared by the endpoints (demo file for StoryZLine; not real code). */
+/** Paths shared by the endpoints (demo file for eComZline; not real code). */
 public final class ApiPaths {
 
     public static final String CARDS = "/cards";

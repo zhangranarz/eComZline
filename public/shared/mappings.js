@@ -1,12 +1,12 @@
 // The endpoint mappings and the components of a whole repository.
-// Mappings: like StoryZJava.findEndpoints for one file, plus what
+// Mappings: like eComZJava.findEndpoints for one file, plus what
 // needs other files: path constants (ApiPaths.SUBMIT) and mappings on interfaces and parent classes.
 // Components (Processor list): names in constants, and classes that are a Camel Processor through a parent.
 // Files are read only when something refers to them. Shared by the browser page and the Node tests.
 (function () {
 'use strict';
 
-const Java = typeof module === 'object' && module.exports ? require('./java') : window.StoryZJava;
+const Java = typeof module === 'object' && module.exports ? require('./java') : window.eComZJava;
 
 // files: every path in the repository; read(path): Promise of the file's text, or null.
 function createMapper({ files, read }) {
@@ -406,5 +406,5 @@ function createMapper({ files, read }) {
 
 const api = { createMapper };
 if (typeof module === 'object' && module.exports) module.exports = api;
-else window.StoryZMappings = api;
+else window.eComZMappings = api;
 })();

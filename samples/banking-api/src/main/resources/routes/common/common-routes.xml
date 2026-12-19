@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Demo shared routes for StoryZLine (a second Reference File, in its own folder): invented, not a real application's. -->
+<!-- Demo shared routes for eComZline (a second Reference File, in its own folder): invented, not a real application's. -->
 <routes xmlns="http://camel.apache.org/schema/spring" xmlns:beans="http://www.springframework.org/schema/beans">
 
     <route id="common.trace">

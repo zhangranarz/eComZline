@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Demo test routes for StoryZLine: under src/test, so the Routes list leaves them out. -->
+<!-- Demo test routes for eComZline: under src/test, so the Routes list leaves them out. -->
 <routes xmlns="http://camel.apache.org/schema/spring">
 
     <route id="payments.submit.stub">

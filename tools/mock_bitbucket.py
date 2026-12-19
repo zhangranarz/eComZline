@@ -1,11 +1,11 @@
-"""A pretend Bitbucket Server for trying StoryZLine without a real one.
+"""A pretend Bitbucket Server for trying eComZline without a real one.
 
-Serves the files under samples/<repository>/... through the same REST paths StoryZLine
+Serves the files under samples/<repository>/... through the same REST paths eComZline
 uses on Bitbucket Server. Needs only Python 3.7+ (standard library). Listens on 127.0.0.1.
 
     python tools/mock_bitbucket.py [--port 5199]
 
-In StoryZLine use URL http://127.0.0.1:5199, any user ID, any password except "wrong"
+In eComZline use URL http://127.0.0.1:5199, any user ID, any password except "wrong"
 (which shows a failed login), project DEMO, repository ecomm-services or enterprise-services.
 """
 import argparse
@@ -54,7 +54,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(401, "Authentication required")
         split = urllib.parse.urlsplit(self.path)
         path = split.path
-        if path == "/rest/api/1.0/projects":  # StoryZLine's login check
+        if path == "/rest/api/1.0/projects":  # eComZline's login check
             return self.send(200, json.dumps({"values": [{"key": PROJECT, "name": "Demo"}]}), "application/json")
         m = BROWSE.match(path)
         if m:
@@ -110,7 +110,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Pretend Bitbucket Server for StoryZLine demos")
+    parser = argparse.ArgumentParser(description="Pretend Bitbucket Server for eComZline demos")
     parser.add_argument("--port", type=int, default=5199)
     args = parser.parse_args()
     try:

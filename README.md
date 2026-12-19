@@ -1,4 +1,4 @@
-# StoryZLine
+# eComZline
 
 A small local web tool for tracing an eComm API through its code. Type the **API** path and give it the locations in Bitbucket of the **Route** configuration file, the **Endpoint** and, in the **APIController** box, the **API** interface and the **Controller** next to it, and the **Command**. It pulls them and follows the API: the route entries for that path, the Endpoint method(s) mapped to it, the API method(s) they call, the Controller method(s) that implement them, and the Command method(s) those call.
 
@@ -22,7 +22,7 @@ If your company uses its own TLS certificate authority, start Node with `NODE_EX
 
 ## Running on another computer
 
-StoryZLine has three interchangeable servers, all with the same page, behaviour and security rules. `start.cmd` uses the first one the laptop can run:
+eComZline has three interchangeable servers, all with the same page, behaviour and security rules. `start.cmd` uses the first one the laptop can run:
 
 | Server | Needs |
 |---|---|
@@ -30,7 +30,7 @@ StoryZLine has three interchangeable servers, all with the same page, behaviour 
 | `server.py` | Python 3.7+ (standard library only, no `pip install`) |
 | `server.ps1` | Windows PowerShell 5.1, built into Windows 10/11 |
 
-1. Get the code: `git clone https://github.com/zhangranarz/StoryZLine.git`, or **Code > Download ZIP** on GitHub and unzip it. (Don't run `start.cmd` from inside the ZIP.)
+1. Get the code: `git clone https://github.com/zhangranarz/eComZline.git`, or **Code > Download ZIP** on GitHub and unzip it. (Don't run `start.cmd` from inside the ZIP.)
 2. Double-click `start.cmd`. It opens http://127.0.0.1:5180 **on that same computer**.
 
 To start one by hand: `node server.js`, `python server.py --open` (or `py -3 server.py --open`), or `powershell -NoProfile -ExecutionPolicy Bypass -File server.ps1 -Open`.
@@ -149,7 +149,7 @@ Below it, the **Flow** table lists the rows (HTTP, Path, Match, Endpoint, Route,
 ## Security
 
 - The server listens on `127.0.0.1` only. The password is held in the page's memory and passed through per request; it is never written to disk or browser storage.
-- The API only accepts JSON requests from the StoryZLine page itself, so other websites open in your browser can't use it.
+- The API only accepts JSON requests from the eComZline page itself, so other websites open in your browser can't use it.
 - A pasted file URL must be on the same host as the Bitbucket URL; others are rejected.
 
 ## Tests

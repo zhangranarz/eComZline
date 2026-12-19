@@ -1,7 +1,7 @@
 package com.api;
 
 /**
- * Payment operations (demo file for StoryZLine; not real code).
+ * Payment operations (demo file for eComZline; not real code).
  */
 public interface PaymentApi {
 

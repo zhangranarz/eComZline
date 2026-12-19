@@ -4,7 +4,7 @@ import org.apache.camel.Exchange;
 import org.apache.camel.Processor;
 
 /**
- * Stops refunds above the daily limit (demo file for StoryZLine; not real code).
+ * Stops refunds above the daily limit (demo file for eComZline; not real code).
  * Used in routes as bean:refundLimitCheck, defined in spring/refund-beans.xml.
  */
 public class RefundLimitCheck implements Processor {

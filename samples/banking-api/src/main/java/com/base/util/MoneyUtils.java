@@ -1,6 +1,6 @@
 package com.base.util;
 
-/** Helpers for amounts and accounts (demo file for StoryZLine; not real code). Not a component or a Processor. */
+/** Helpers for amounts and accounts (demo file for eComZline; not real code). Not a component or a Processor. */
 public final class MoneyUtils {
 
     private MoneyUtils() {

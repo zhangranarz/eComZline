@@ -3,7 +3,7 @@ package com.endpoint;
 import com.common.ApiPaths;
 import org.springframework.web.bind.annotation.*;
 
-/** Cards, with its paths in constants (demo file for StoryZLine; not real code). */
+/** Cards, with its paths in constants (demo file for eComZline; not real code). */
 @RestController
 @RequestMapping(ApiPaths.CARDS)
 public class CardEndpoint {

@@ -333,5 +333,5 @@
 
   const api = { releaseIn, routeRelease, sortByRelease, parseXml, parseRoutes, followRoutes, fromUris, internalName, beanCall, beanDefs, resolveBeans, profilesMeet, parseBeans, beanRef, routeCalls, routeBeans, templateRef, routeTemplates };
   if (typeof module === 'object' && module.exports) module.exports = api;
-  else window.StoryZCamel = api;
+  else window.eComZCamel = api;
 })();

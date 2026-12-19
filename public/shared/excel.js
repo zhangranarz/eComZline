@@ -202,5 +202,5 @@
 
   const api = { readTable, readXlsx, readCsv, toEntries, readZip, COLUMNS, TEMPLATE_CSV, ExcelError };
   if (typeof module === 'object' && module.exports) module.exports = api;
-  else window.StoryZExcel = api;
+  else window.eComZExcel = api;
 })();

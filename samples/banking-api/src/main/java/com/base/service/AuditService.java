@@ -1,7 +1,7 @@
 package com.base.service;
 
 /**
- * Writes audit records (demo file for StoryZLine; not real code).
+ * Writes audit records (demo file for eComZline; not real code).
  * Used in routes as bean:auditService?method=write, defined in base-routes.xml.
  */
 public class AuditService {

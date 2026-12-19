@@ -3,7 +3,7 @@ package com.endpoint;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-/** Account enquiries (demo file for StoryZLine; not real code). */
+/** Account enquiries (demo file for eComZline; not real code). */
 @RestController
 @RequestMapping("/accounts")
 public class AccountEndpoint {

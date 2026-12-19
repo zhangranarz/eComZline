@@ -1,7 +1,7 @@
 package com.processing.impl;
 
 /**
- * Sends a payment to the host (demo file for StoryZLine; not real code).
+ * Sends a payment to the host (demo file for eComZline; not real code).
  * Named by @CommandHandler(command = "SubmitApiCommand") on PaymentController.processSubmitApi().
  */
 public class SubmitApiCommand implements Command<SubmitRequest, SubmitResult> {

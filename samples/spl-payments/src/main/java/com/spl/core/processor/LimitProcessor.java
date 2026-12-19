@@ -2,7 +2,7 @@ package com.spl.core.processor;
 
 import org.apache.camel.Exchange;
 
-/** The limit for payments: replaces the class of the same name in spl-core (demo file for StoryZLine; not real code). */
+/** The limit for payments: replaces the class of the same name in spl-core (demo file for eComZline; not real code). */
 public class LimitProcessor extends BaseSplProcessor {
 
     @Override

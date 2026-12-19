@@ -272,7 +272,7 @@ test('Python server goes direct when the company proxy demands a login (407)', {
     for (let i = 0; i < 100 && !out.includes('Proxy mode'); i++) await new Promise(r => setTimeout(r, 100));
     assert.match(out, /Proxy mode: auto/);
 
-    // Plain http: the proxy answers 407, then StoryZLine connects directly and gets the file.
+    // Plain http: the proxy answers 407, then eComZline connects directly and gets the file.
     const loc = resolveLocation('src/PortfolioEndpoint.java', { baseUrl, project: 'ECOM', repo: 'api', branch: 'main' });
     const file = await (await post({ url: loc.rawUrl, connection })).json();
     assert.strictEqual(file.status, 200);

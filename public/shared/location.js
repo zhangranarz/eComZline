@@ -404,5 +404,5 @@
     hasWildcard, globToRegExp, folderListUrl, parseFolderListing, javaPathFor, javaFinder, fileListUrl, parseFileList, filesInFolders, helperFolders, isTestFile, templateName, templateFinder,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
-  else window.StoryZLocation = api;
+  else window.eComZLocation = api;
 })();

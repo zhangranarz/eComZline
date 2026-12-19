@@ -4,7 +4,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 /**
- * Payment submission (demo file for StoryZLine; not real code).
+ * Payment submission (demo file for eComZline; not real code).
  * Try API: /spl-banking/payments/submit
  */
 @RestController

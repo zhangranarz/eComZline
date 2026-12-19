@@ -4,7 +4,7 @@ import org.apache.camel.Exchange;
 import org.apache.camel.Processor;
 import org.springframework.stereotype.Component;
 
-/** Masks the account number (demo file for StoryZLine; not real code). A processor kept in a util folder. */
+/** Masks the account number (demo file for eComZline; not real code). A processor kept in a util folder. */
 @Component("maskAccount")
 public class MaskAccountProcessor implements Processor {
 

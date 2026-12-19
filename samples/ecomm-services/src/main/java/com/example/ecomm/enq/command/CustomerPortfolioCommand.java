@@ -3,7 +3,7 @@ package com.example.ecomm.enq.command;
 import java.util.List;
 
 /**
- * Backend calls for customer portfolios (demo file for StoryZLine; not real code).
+ * Backend calls for customer portfolios (demo file for eComZline; not real code).
  * Each method sends one request to the host service named by a SERVICE_ constant.
  */
 public class CustomerPortfolioCommand {

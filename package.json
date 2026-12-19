@@ -1,5 +1,5 @@
 {
-  "name": "storyzline",
+  "name": "ecomzline",
   "version": "0.1.0",
   "private": true,
   "description": "Pull an eCommAPI's EndPoint Java source from Bitbucket",

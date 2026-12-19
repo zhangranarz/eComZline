@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Demo Camel route file for StoryZLine: invented, not a real application's.
+<!-- Demo Camel route file for eComZline: invented, not a real application's.
      Each route starts from direct:<group>_<Endpoint method name>. -->
 <routes xmlns="http://camel.apache.org/schema/spring">
 

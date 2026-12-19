@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Demo route file for StoryZLine: an invented format, not a real product's. -->
+<!-- Demo route file for eComZline: an invented format, not a real product's. -->
 <routes service="ecomm-services">
 
     <!-- Customer portfolio -->

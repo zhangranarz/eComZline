@@ -791,5 +791,5 @@ function componentTypes(src, constant = () => null) {
 
 const api = { analyse, findEndpoints, findMethods, traceFlows, commandHandlerOf, findRouteSections, findRouteLines, matchEndpoints, pathRank, searchIndex, mappedTypes, joinPaths, constantFields, typeAt, splitTop, textOf, findClass, findClassForBean, normaliseApi, stripComments, componentTypes };
 if (typeof module === 'object' && module.exports) module.exports = api;
-else window.StoryZJava = api;
+else window.eComZJava = api;
 })();

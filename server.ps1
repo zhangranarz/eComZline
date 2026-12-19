@@ -1,4 +1,4 @@
-# StoryZLine server for laptops without Node.js. Needs only Windows PowerShell 5.1 (built into Windows 10/11).
+# eComZline server for laptops without Node.js. Needs only Windows PowerShell 5.1 (built into Windows 10/11).
 # Serves public/ and proxies authenticated GETs to Bitbucket, with the same rules as server.js and lib/proxy.js.
 # It uses a plain TCP socket on 127.0.0.1, so it needs no admin rights.
 param(
@@ -68,7 +68,7 @@ function Read-Request($Stream) {
   return @{ Method = $parts[0]; Target = $parts[1]; Headers = $headers; Body = [Text.Encoding]::UTF8.GetString($body.ToArray()) }
 }
 
-# Only the StoryZLine page itself may call the API (blocks cross-site and DNS-rebinding requests).
+# Only the eComZline page itself may call the API (blocks cross-site and DNS-rebinding requests).
 function Test-OwnPage($Request) {
   $h = "$($Request.Headers['host'])".ToLower()
   if (@("127.0.0.1:$Port", "localhost:$Port") -notcontains $h) { return $false }
@@ -93,7 +93,7 @@ function Invoke-BitbucketGet([string]$Url, $Conn) {
   $req = [Net.HttpWebRequest]::Create($Url)
   $req.Method = 'GET'
   $req.Accept = 'text/plain, application/json, */*'
-  $req.UserAgent = 'StoryZLine'
+  $req.UserAgent = 'eComZline'
   $req.Timeout = 20000
   $req.ReadWriteTimeout = 20000
   $proxy = [Net.WebRequest]::GetSystemWebProxy()
@@ -153,7 +153,7 @@ function Invoke-Request($Stream) {
   $r = Read-Request $Stream
   if (-not $r) { return }
   if ($r.Method -eq 'POST' -and $r.Target.StartsWith('/api/')) {
-    if (-not (Test-OwnPage $r)) { return Send-Json $Stream 403 @{ error = 'Requests must come from the StoryZLine page.' } }
+    if (-not (Test-OwnPage $r)) { return Send-Json $Stream 403 @{ error = 'Requests must come from the eComZline page.' } }
     if ($r.Target -ne '/api/get') { return Send-Json $Stream 404 @{ error = 'Not found' } }
     $body = $r.Body | ConvertFrom-Json
     Send-Json $Stream 200 (Invoke-BitbucketGet "$($body.url)" $body.connection)
@@ -171,10 +171,10 @@ try {
   $listener.Start()
 } catch {
   Write-Host "Could not listen on port ${Port}: $($_.Exception.Message)"
-  Write-Host "Another program (or StoryZLine) may already use it. Try: set PORT=5181"
+  Write-Host "Another program (or eComZline) may already use it. Try: set PORT=5181"
   exit 1
 }
-Write-Host "StoryZLine (PowerShell) running at http://127.0.0.1:$Port  - close this window or press Ctrl+C to stop"
+Write-Host "eComZline (PowerShell) running at http://127.0.0.1:$Port  - close this window or press Ctrl+C to stop"
 if ($Open) { Start-Process "http://127.0.0.1:$Port" }
 
 # Browsers open spare connections that may never send a request, so only serve a

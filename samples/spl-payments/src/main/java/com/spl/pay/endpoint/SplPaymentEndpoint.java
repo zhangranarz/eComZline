@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Its paths and the interface it calls are in spl-core (demo file for StoryZLine; not real code). */
+/** Its paths and the interface it calls are in spl-core (demo file for eComZline; not real code). */
 @RestController
 @RequestMapping(SplPaths.PAYMENTS)
 public class SplPaymentEndpoint {

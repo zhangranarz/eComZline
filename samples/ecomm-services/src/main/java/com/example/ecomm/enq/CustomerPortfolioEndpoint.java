@@ -8,7 +8,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 /**
- * Customer portfolio enquiries (demo file for StoryZLine; not real code).
+ * Customer portfolio enquiries (demo file for eComZline; not real code).
  *
  * Mapped under /enq/customer; the gateway adds a context path such as /spl-banking.
  * The work is done through CustomerPortfolioApi, which CustomerPortfolioController implements.

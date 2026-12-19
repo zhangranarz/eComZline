@@ -2,7 +2,7 @@ package com.contract;
 
 import org.springframework.web.bind.annotation.*;
 
-/** The statement API: the mappings are here, the code is in StatementResource (demo file for StoryZLine; not real code). */
+/** The statement API: the mappings are here, the code is in StatementResource (demo file for eComZline; not real code). */
 @RequestMapping("/statements")
 public interface StatementContract {
 

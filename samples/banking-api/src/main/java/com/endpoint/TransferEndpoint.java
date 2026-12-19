@@ -3,7 +3,7 @@ package com.endpoint;
 import javax.ws.rs.*;
 import javax.ws.rs.core.Response;
 
-/** Transfers between own accounts, JAX-RS style (demo file for StoryZLine; not real code). */
+/** Transfers between own accounts, JAX-RS style (demo file for eComZline; not real code). */
 @Path("/transfers")
 public class TransferEndpoint {
 

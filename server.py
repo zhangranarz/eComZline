@@ -1,11 +1,11 @@
-"""StoryZLine server for laptops without Node.js. Needs only Python 3.7+ (standard library, no pip).
+"""eComZline server for laptops without Node.js. Needs only Python 3.7+ (standard library, no pip).
 
 Serves public/ and proxies authenticated GETs to Bitbucket, with the same rules as server.js
 and lib/proxy.js. Listens on 127.0.0.1 only.
 
     python server.py [--port 5180] [--open] [--proxy auto|system|direct|http://host:port]
 
---proxy (or STORYZLINE_PROXY):
+--proxy (or ECOMZLINE_PROXY):
   auto    (default) use the Windows proxy, but connect directly if the proxy asks for a login
           (407). Company proxies often need a Windows sign-in Python can't do, while the
           internal Bitbucket is reachable directly over the VPN.
@@ -73,7 +73,7 @@ def proxy_get(url, conn):
     base_url = str(conn.get("baseUrl") or "").strip()
     check_target(url, base_url)
 
-    headers = {"Accept": "text/plain, application/json, */*", "User-Agent": "StoryZLine"}
+    headers = {"Accept": "text/plain, application/json, */*", "User-Agent": "eComZline"}
     user = str(conn.get("user") or "").strip()
     password = str(conn.get("password") or "")
     if user:
@@ -126,7 +126,7 @@ def fetch_once(make_request, base_url, proxies, where):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "StoryZLine"
+    server_version = "eComZline"
 
     def log_message(self, fmt, *args):
         pass
@@ -141,7 +141,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def from_own_page(self):
-        """Only the StoryZLine page itself may call the API (blocks cross-site and DNS-rebinding requests)."""
+        """Only the eComZline page itself may call the API (blocks cross-site and DNS-rebinding requests)."""
         port = self.server.server_address[1]
         host = (self.headers.get("Host") or "").lower()
         if host not in ("127.0.0.1:%d" % port, "localhost:%d" % port):
@@ -156,7 +156,7 @@ class Handler(BaseHTTPRequestHandler):
             if not self.path.startswith("/api/"):
                 return self.send(405, {"error": "Method not allowed"})
             if not self.from_own_page():
-                return self.send(403, {"error": "Requests must come from the StoryZLine page."})
+                return self.send(403, {"error": "Requests must come from the eComZline page."})
             if self.path != "/api/get":
                 return self.send(404, {"error": "Not found"})
             length = int(self.headers.get("Content-Length") or 0)
@@ -189,10 +189,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="StoryZLine server (Python)")
+    parser = argparse.ArgumentParser(description="eComZline server (Python)")
     parser.add_argument("--port", type=int, default=int(os.environ.get("PORT") or 5180))
     parser.add_argument("--open", action="store_true", help="open the page in the browser")
-    parser.add_argument("--proxy", default=os.environ.get("STORYZLINE_PROXY") or "auto",
+    parser.add_argument("--proxy", default=os.environ.get("ECOMZLINE_PROXY") or os.environ.get("STORYZLINE_PROXY") or "auto",
                         help="auto (default), system, direct, or a proxy URL; see the top of server.py")
     args = parser.parse_args()
     global PROXY_MODE
@@ -203,10 +203,10 @@ def main():
         httpd = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     except OSError as e:
         print("Could not listen on port %d: %s" % (args.port, e))
-        print("Another program (or StoryZLine) may already use it. Try: set PORT=5181")
+        print("Another program (or eComZline) may already use it. Try: set PORT=5181")
         sys.exit(1)
     url = "http://127.0.0.1:%d" % args.port
-    print("StoryZLine (Python) running at %s  - close this window or press Ctrl+C to stop" % url, flush=True)
+    print("eComZline (Python) running at %s  - close this window or press Ctrl+C to stop" % url, flush=True)
     system = urllib.request.getproxies().get("https") or urllib.request.getproxies().get("http")
     shown = re.sub(r"//[^/@]*@", "//***@", PROXY_MODE)  # never print a proxy password
     print("Proxy mode: %s (Windows proxy: %s)" % (shown, system or "none"), flush=True)

@@ -3,7 +3,7 @@ package com.api;
 import org.springframework.stereotype.Component;
 
 /**
- * Payment controller (demo file for StoryZLine; not real code).
+ * Payment controller (demo file for eComZline; not real code).
  * Each method names its Command class (in com.processing.impl) and validator.
  */
 @Component

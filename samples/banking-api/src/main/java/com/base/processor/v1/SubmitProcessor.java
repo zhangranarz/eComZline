@@ -4,7 +4,7 @@ import org.apache.camel.Exchange;
 import org.apache.camel.Processor;
 import org.springframework.stereotype.Component;
 
-/** Submits a payment, version 1 (demo file for StoryZLine; not real code). In a subfolder of processor. */
+/** Submits a payment, version 1 (demo file for eComZline; not real code). In a subfolder of processor. */
 @Component("submitProcessor")
 public class SubmitProcessor implements Processor {
 

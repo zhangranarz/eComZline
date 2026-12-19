@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Demo Spring beans for StoryZLine: a parent in another file, an alias, and profiles. Invented, not a real application's. -->
+<!-- Demo Spring beans for eComZline: a parent in another file, an alias, and profiles. Invented, not a real application's. -->
 <beans xmlns="http://www.springframework.org/schema/beans">
 
     <!-- The class comes from its parent, in refund-beans.xml. -->

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Demo logging setup for StoryZLine: an XML file under resources with no Camel route. -->
+<!-- Demo logging setup for eComZline: an XML file under resources with no Camel route. -->
 <configuration>
     <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>

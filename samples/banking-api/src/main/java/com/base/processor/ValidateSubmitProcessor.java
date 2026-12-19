@@ -4,7 +4,7 @@ import org.apache.camel.Exchange;
 import org.apache.camel.Processor;
 
 /**
- * Checks a submitted payment before it goes on (demo file for StoryZLine; not real code).
+ * Checks a submitted payment before it goes on (demo file for eComZline; not real code).
  * Used in routes as bean:validateSubmitProcessor, defined in base-routes.xml.
  */
 public class ValidateSubmitProcessor implements Processor {

@@ -5,7 +5,7 @@ import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
 
 /**
- * Account enquiries in JAX-RS style (demo file for StoryZLine; not real code).
+ * Account enquiries in JAX-RS style (demo file for eComZline; not real code).
  */
 @Path("/accounts")
 @Produces(MediaType.APPLICATION_JSON)

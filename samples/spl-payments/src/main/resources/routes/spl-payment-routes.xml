@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Demo routes of spl-payments for StoryZLine: invented, not a real application's. -->
+<!-- Demo routes of spl-payments for eComZline: invented, not a real application's. -->
 <routes xmlns="http://camel.apache.org/schema/spring">
 
     <route id="pay.submit">
