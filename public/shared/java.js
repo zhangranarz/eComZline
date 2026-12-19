@@ -317,7 +317,7 @@ function sectionStart(srcLines, line) {
   return line;
 }
 
-// Returns [{ name, params, declLine, startLine, endLine, bodyStart, bodyEnd }] for each method
+// Returns [{ name, nameAt, params, declLine, startLine, endLine, bodyStart, bodyEnd }] for each method
 // and constructor declaration (bodyStart/bodyEnd are offsets of its "{" and "}", or of ";").
 function findMethods(src) {
   const code = stripComments(src);
@@ -340,6 +340,7 @@ function findMethods(src) {
     const declLine = lineOf(nameAt);
     methods.push({
       name,
+      nameAt,
       params: code.slice(open + 1, skipParens(code, open) - 1).replace(/\s+/g, ' ').trim(),
       declLine,
       startLine: sectionStart(srcLines, declLine),
@@ -352,9 +353,24 @@ function findMethods(src) {
   return methods;
 }
 
-// The methods a file declares, e.g. of an API interface, in the order written: [{ type, name, types, line }],
-// type being the class or interface (Outer.Inner for a nested one) and types those of the parameters, without
-// annotations and names. Constructors and private methods are left out.
+// The type written just before an offset: "APIResponse<PaymentResponse>" in "public APIResponse<PaymentResponse> pay(".
+function typeBefore(code, at) {
+  const text = code.slice(0, at).trimEnd();
+  let i = text.length;
+  const skip = rx => { while (i > 0 && rx.test(text[i - 1])) i--; };
+  skip(/[\s[\]]/);
+  if (text[i - 1] === '>') {
+    let depth = 0;
+    do { i--; if (text[i] === '>') depth++; else if (text[i] === '<') depth--; } while (i > 0 && depth);
+    skip(/\s/);
+  }
+  skip(/[\w$.]/);
+  return text.slice(i).replace(/\s+/g, ' ').replace(/ ?([<>[\]]) ?/g, '$1').replace(/ ?, ?/g, ', ').replace(/>(?=\w)/g, '> ').trim();
+}
+
+// The methods a file declares, e.g. of an API interface, in the order written: [{ type, name, returns, types, line }],
+// type being the class or interface (Outer.Inner for a nested one), returns the type of the result and types
+// those of the parameters, without annotations and names. Constructors and private methods are left out.
 function declaredMethods(src) {
   const code = stripComments(String(src || ''));
   const types = declaredTypes(code);
@@ -364,7 +380,7 @@ function declaredMethods(src) {
     const decl = head.slice(Math.max(head.lastIndexOf(';'), head.lastIndexOf('{'), head.lastIndexOf('}')) + 1);
     return { m, owner, hidden: /(?:^|\s)private\s/.test(decl.slice(0, decl.lastIndexOf(m.name))) };
   }).filter(({ m, owner, hidden }) => owner && !hidden && m.name !== owner.qualified.split('.').pop()).map(({ m, owner }) => ({
-    type: owner.qualified, name: m.name, line: m.declLine,
+    type: owner.qualified, name: m.name, returns: typeBefore(code, m.nameAt), line: m.declLine,
     types: splitTop(m.params.replace(/@[\w$.]+(?:\s*\((?:[^()]|\([^()]*\))*\))?\s*/g, ''), ',', true).map(p => p.replace(/^final\s+/, '').replace(/\s*[\w$]+((?:\[\])*)$/, '$1').trim()).filter(Boolean),
   }));
 }

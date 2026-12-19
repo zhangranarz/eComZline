@@ -1817,6 +1817,18 @@ test('the methods an API file declares', () => {
     'PaymentApi.Inner.size():17',
   ]);
   assert.deepStrictEqual(show('public class XApi {\n  private final A a;\n  public XApi(A a) { this.a = a; }\n  public R go(Q q) { return a.go(q); }\n}'), ['XApi.go(Q):4']);
+  const returns = line => declaredMethods(`public interface XApi {\n  ${line}\n}`).map(m => [m.name, m.returns, m.types.join(', ')]);
+  for (const [line, want] of [
+    ['public APIResponse<PaymentResponse> paymentProcess(PaymentRequest request);', ['paymentProcess', 'APIResponse<PaymentResponse>', 'PaymentRequest']],
+    ['APIResponse< Map<String,List<Item>> >\n    all();', ['all', 'APIResponse<Map<String, List<Item>>>', '']],
+    ['@PostMapping(value = "/x", params = {"a"})\n  @ResponseBody\n  APIResponse<A> go(@Valid A a, String go);', ['go', 'APIResponse<A>', 'A, String']],
+    ['void stop(String stopId);', ['stop', 'void', 'String']],
+    ['byte[] read(int id);', ['read', 'byte[]', 'int']],
+    ['<T extends Base> T one(Class<T> type);', ['one', 'T', 'Class<T>']],
+    ['<T> List<T> many(Class<T> type);', ['many', 'List<T>', 'Class<T>']],
+    ['com.acme.Result<? extends Base> wild();', ['wild', 'com.acme.Result<? extends Base>', '']],
+    ['Map.Entry<String, Integer>[] pairs();', ['pairs', 'Map.Entry<String, Integer>[]', '']],
+  ]) assert.deepStrictEqual(returns(line), [want], line);
   assert.deepStrictEqual(show('public interface EmptyApi extends Base { }'), []);
   assert.deepStrictEqual(show(''), []);
 });

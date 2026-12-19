@@ -1025,8 +1025,6 @@ function fileNameList(prefix, folders, what, withMethods = false) {
   const classPath = r => plainPath(r.file).replace(/^.*?(?:^|\/)src\/main\/java\//, '');
   let rows = [];
   let runs = 0;
-  // PaymentApi.processSubmitApi(), with the parameter types when the type has several of that name.
-  const methodHtml = r => `${esc(r.type)}.<b>${esc(r.method)}</b>(${r.overloaded ? `<span class="none">${esc(r.types.join(', '))}</span>` : ''})`;
   async function map() {
     if (!repoScan) return;
     const scan = repoScan;
@@ -1055,13 +1053,15 @@ function fileNameList(prefix, folders, what, withMethods = false) {
       if (run !== runs || repoScan !== scan) return;
       rows = files.flatMap(r => {
         const list = found.get(r.file) || [];
-        return list.map(m => ({ ...r, type: m.type, method: m.name, types: m.types, line: m.line, overloaded: list.filter(x => x.type === m.type && x.name === m.name).length > 1 }));
+        return list.map(m => ({ ...r, type: m.type, method: m.name, returns: m.returns, types: m.types, line: m.line }));
       });
     }
     const mark = Loc.isCloud(scan.cfg) ? '#lines-' : '#';
     el('table').querySelector('tbody').innerHTML = rows.map(r => withMethods ? `
     <tr${r.overridden ? ' class="overridden"' : ''}>
-      <td title="${esc(`${r.type}.${r.method}(${r.types.join(', ')})`)}">${methodHtml(r)}${levelTag(scan, r)}</td>
+      <td title="${esc(`${r.type}.${r.method}(${r.types.join(', ')})`)}"><b>${esc(r.method)}</b>${levelTag(scan, r)}</td>
+      <td><code>${esc(r.returns)}</code></td>
+      <td>${r.types.length ? `<code>${esc(r.types.join(', '))}</code>` : '<span class="none" title="No parameters">—</span>'}</td>
       <td><a href="${esc(browseUrlOf(scan, r.file))}${mark}${r.line}" target="_blank" rel="noopener" title="${esc(plainPath(r.file))}">${esc(nameOf(r))}:${r.line}</a></td>
       <td><code class="file-path">${esc(folderOf(r)) || '/'}</code></td>
     </tr>` : `
@@ -1089,7 +1089,7 @@ function fileNameList(prefix, folders, what, withMethods = false) {
   mapButton(prefix, map);
   el('copy').addEventListener('click', async () => {
     const text = (withMethods
-      ? [['API', 'API Method', 'Parameters', 'File', 'Line', 'File path', 'Repository'], ...rows.map(r => [r.type, r.method, r.types.join(', '), nameOf(r), r.line, folderOf(r), levelText(repoScan, r)])]
+      ? [['API', 'API Method', 'Response', 'Request', 'File', 'Line', 'File path', 'Repository'], ...rows.map(r => [r.type, r.method, r.returns, r.types.join(', '), nameOf(r), r.line, folderOf(r), levelText(repoScan, r)])]
       : [[what, 'File path', 'File', 'Repository'], ...rows.map(r => [nameOf(r).replace(/\.java$/i, ''), folderOf(r), nameOf(r), levelText(repoScan, r)])])
       .map(cols => cols.join('\t')).join('\n');
     try {
