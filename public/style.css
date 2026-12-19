@@ -179,7 +179,7 @@ pre { margin: 0; overflow: auto; max-height: 75vh; background: var(--code-bg); f
 .pane-code:empty { display: none; }
 /* Route pane with several Route files: a tab per file, with the selected row's count. */
 .pane-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 12px 0; border-bottom: 1px solid var(--border); background: var(--bg); }
-/* Repository tab: Folders / Endpoint File / API File / Controller / Routes / … as sub-tabs on top of their card. */
+/* Repository tab: Folders / Endpoints / Routes / … as sub-tabs on top of their card. */
 .subtabs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 16px; padding: 0 8px; border-bottom: 1px solid var(--border); }
 .subtab { display: inline-flex; align-items: center; gap: 6px; margin-bottom: -1px; padding: 8px 14px; border: 1px solid transparent; border-bottom: none; border-radius: 8px 8px 0 0; background: none; color: var(--muted); font-weight: 600; }
 .subtab:hover { color: var(--text); }

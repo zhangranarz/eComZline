@@ -573,9 +573,9 @@ $('pick-clear').addEventListener('click', () => {
 
 // ---- Repository tab: list every file of a repository and show its folders ----
 
-// The results in sub-tabs (Folders, Endpoint File, API File, Controller, Routes, Components, Template): one shows at a time; the choice is
+// The results in sub-tabs (Folders, Endpoints, Routes, Components, Template): one shows at a time; the choice is
 // remembered in this browser. Each sub-tab shows its count, taken from its card's state line.
-const REPO_SUBS = ['folders', 'endpoints', 'apis', 'controllers', 'routes', 'beans', 'templates'];
+const REPO_SUBS = ['folders', 'endpoints', 'routes', 'beans', 'templates'];
 function showRepoSub(name, focus = false) {
   if (!REPO_SUBS.includes(name)) name = 'folders';
   for (const k of REPO_SUBS) {
@@ -598,7 +598,7 @@ $('repo-subtabs').addEventListener('keydown', e => {
   showRepoSub(REPO_SUBS[(now + (e.key === 'ArrowRight' ? 1 : REPO_SUBS.length - 1)) % REPO_SUBS.length], true);
 });
 // The count on each sub-tab follows its card's state line ("17 files, …", "reading 2 of 6 files…").
-for (const [k, id] of [['folders', 'repo-state'], ['endpoints', 'ep-state'], ['apis', 'af-state'], ['controllers', 'cf-state'], ['routes', 'rm-state'], ['beans', 'bm-state'], ['templates', 'tm-state']]) {
+for (const [k, id] of [['folders', 'repo-state'], ['endpoints', 'ep-state'], ['epfile', 'ep-state'], ['apis', 'af-state'], ['controllers', 'cf-state'], ['routes', 'rm-state'], ['beans', 'bm-state'], ['templates', 'tm-state']]) {
   const update = () => {
     const text = $(id).textContent;
     const n = /reading/.test(text) ? '…' : ((text.match(/\d[\d,]*/) || [''])[0]);
@@ -1013,7 +1013,7 @@ function drawEndpointTable(scan) {
   $('ep-copy').hidden = !epRows.length;
 }
 
-// ---- API File and Controller sub-tabs: Java files found by folder and file name only (nothing is read),
+// ---- Endpoints › API File and Controller: Java files found by folder and file name only (nothing is read),
 // e.g. api/*Api.java: PaymentApi.java in a folder named api or any folder under it ----
 
 function fileNameList(prefix, folders, what) {
@@ -1693,30 +1693,35 @@ $('um-more').addEventListener('click', e => {
 });
 for (const id of ['pm-folder', 'um-folder']) $(id).addEventListener('input', suggestFolders);
 
-// Components sub-tab: sub-sub-tabs Processor, Util and Bean (Bean has the list below). Remembered in this browser.
-const BM_SUBS = ['processor', 'util', 'bean'];
-function showBmSub(name, focus = false) {
-  if (!BM_SUBS.includes(name)) name = 'bean';
-  for (const b of document.querySelectorAll('#bm-subtabs [data-bmsub]')) {
-    const on = b.dataset.bmsub === name;
-    b.setAttribute('aria-selected', String(on));
-    b.tabIndex = on ? 0 : -1;
-    if (on && focus) b.focus();
-  }
-  for (const p of document.querySelectorAll('#bm-result .bm-sub')) p.hidden = p.dataset.bmsub !== name;
-  store.set('bmSub', name);
+// The sub-sub-tabs inside a sub-tab's card: the chosen one is remembered in this browser (key).
+function innerTabs(rowId, cardId, key, first) {
+  const tabs = [...$(rowId).querySelectorAll('[data-bmsub]')];
+  const names = tabs.map(b => b.dataset.bmsub);
+  const show = (name, focus = false) => {
+    if (!names.includes(name)) name = first;
+    for (const b of tabs) {
+      const on = b.dataset.bmsub === name;
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+      if (on && focus) b.focus();
+    }
+    for (const p of $(cardId).querySelectorAll('.bm-sub')) p.hidden = p.dataset.bmsub !== name;
+    store.set(key, name);
+  };
+  $(rowId).addEventListener('click', e => {
+    const b = e.target.closest('[data-bmsub]');
+    if (b) show(b.dataset.bmsub);
+  });
+  $(rowId).addEventListener('keydown', e => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    const now = tabs.findIndex(b => b.getAttribute('aria-selected') === 'true');
+    show(names[(now + (e.key === 'ArrowRight' ? 1 : names.length - 1)) % names.length], true);
+  });
+  show(store.get(key) || first);
 }
-$('bm-subtabs').addEventListener('click', e => {
-  const b = e.target.closest('[data-bmsub]');
-  if (b) showBmSub(b.dataset.bmsub);
-});
-$('bm-subtabs').addEventListener('keydown', e => {
-  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-  e.preventDefault();
-  const now = BM_SUBS.findIndex(k => document.querySelector(`#bm-subtabs [data-bmsub="${k}"]`).getAttribute('aria-selected') === 'true');
-  showBmSub(BM_SUBS[(now + (e.key === 'ArrowRight' ? 1 : BM_SUBS.length - 1)) % BM_SUBS.length], true);
-});
-showBmSub(store.get('bmSub') || 'bean');
+innerTabs('ep-subtabs', 'eps-result', 'epSub', 'endpoint');
+innerTabs('bm-subtabs', 'bm-result', 'bmSub', 'bean');
 
 // Each bean's class is looked up in the whole repository, whatever its module (Loc.javaFinder), and by
 // the package and class written in the files of the Processor list, for a file in an unusual folder.
