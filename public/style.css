@@ -12,7 +12,7 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-header, main { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
+header, main { margin: 0; padding: 0 24px; }  /* the whole width of the window */
 header { padding-top: 24px; }
 h1 { margin: 0; font-size: 24px; }
 .muted { color: var(--muted); }
