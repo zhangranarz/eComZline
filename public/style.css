@@ -242,6 +242,7 @@ pre { margin: 0; overflow: auto; max-height: 75vh; background: var(--code-bg); f
 .rf-note { margin-left: 6px; color: var(--muted); font-size: 12px; font-style: italic; }
 .rf-sub { margin: 4px 0 6px; padding: 2px 0 2px 10px; border-left: 2px solid var(--accent); }
 .rf-sub.rf-ref { border-left-color: var(--ok); }
+.rf-values { margin: 4px 0 6px; padding-left: 18px; list-style: disc; }
 /* Followed routes collapse: the heading (a <summary>) shows Hide when open, Expand when hidden. */
 .rf-sub > summary { cursor: pointer; list-style: none; }
 .rf-sub > summary::-webkit-details-marker { display: none; }

@@ -1099,6 +1099,33 @@ test('Route flow: loops stop, comments and CDATA are handled, schemes and beans 
   assert.strictEqual(Camel.beanCall({ kind: 'log', target: 'bean:ctl?method=go' }), null);
 });
 
+test('Route flow: a property in the uri leads to a route for each value the file gives it', () => {
+  const route = (id, from, body) => `<route id="${id}"><from url="direct:${from}"/>\n${body}\n</route>`;
+  const set = (value, kind = 'constant', attr = 'name') => `<setProperty ${attr}="DEST_ROUTE"><${kind}>${value}</${kind}></setProperty>`;
+  const file = uri => `<routes>\n${route('start', 'start', `<choice><when>${set('paymentConfirm')}</when>\n<otherwise>${set('quickPaymentConfirm', 'simple', 'propertyName')}</otherwise></choice>\n<!-- ${set('never')} -->${set('${header.next}', 'simple')}\n<toD uri="${uri}"/>`)}\n` +
+    `${route('p1', 'paymentConfirm', `${set('paymentConfirm')}<toD uri="${uri}"/>`)}\n${route('p2', 'quickPaymentConfirm', '<log message="x"/>')}\n</routes>`;
+  const other = Camel.parseRoutes(route('other', 'paymentConfirm', '')).map(r => ({ route: r, file: 0 }));
+  for (const uri of ['direct:{exchangeProperty[DEST_ROUTE]}', 'direct:${exchangeProperty[DEST_ROUTE]}', "direct:${exchangeProperty['DEST_ROUTE']}", 'direct:${exchangeProperty.DEST_ROUTE}?block=true', 'direct:${property.DEST_ROUTE}']) {
+    const routes = Camel.parseRoutes(file(uri));
+    assert.deepStrictEqual(Camel.routeCalls(routes[0]), ['paymentConfirm', 'quickPaymentConfirm'], uri);
+    // The route in the same file is taken, also when another file has one of that name.
+    const { steps, followed } = Camel.followRoutes(routes[0], [...other, ...routes.map(r => ({ route: r, file: 1 }))], 1);
+    const p = steps[steps.length - 1].property;
+    assert.deepStrictEqual(p.calls.map(c => [c.value, c.lines, c.follow.id, c.follow.file]), [['paymentConfirm', [3, 9], 'p1', 1], ['quickPaymentConfirm', [4], 'p2', 1]]);
+    assert.deepStrictEqual(p.others, [{ text: 'simple ${header.next}', line: 5 }]);
+    assert.strictEqual(followed, 2);
+    // The same call inside one of those routes is not followed again.
+    const inner = p.calls[0].follow.steps[1].property.calls;
+    assert.deepStrictEqual([inner[0].loop.id, inner[1].again.id], ['p1', 'p2']);
+  }
+  // Without a fixed value: no calls, and the uri stays as it is.
+  const none = Camel.parseRoutes(route('a', 'a', '<toD uri="direct:${exchangeProperty[X]}"/>'));
+  assert.deepStrictEqual(none[0].steps[0].property, { name: 'X', calls: [], others: [] });
+  // A whole uri in the property, and a value with no such route.
+  const whole = Camel.parseRoutes(route('a', 'a', `${set('direct:gone')}<toD uri="\${exchangeProperty[DEST_ROUTE]}"/>`));
+  assert.strictEqual(Camel.followRoutes(whole[0], [{ route: whole[0], file: 0 }], 0).steps[1].property.calls[0].missing, 'gone');
+});
+
 test('Reference Route file: base routes are found by <from uri>, else by route id', () => {
   const files = ['payment-spl-1.1.xml', 'base/base-routes.xml'];
   const all = files.flatMap((f, i) => Camel.parseRoutes(sample(ROUTE_DIR + f)).map(route => ({ route, file: i, ref: i === 1 })));

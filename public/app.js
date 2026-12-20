@@ -2230,7 +2230,8 @@ function referenceFilesFor(startRoutes, project, repo, have, pulledRows = []) {
   // Of several routes of that name, the first one for the country: the API's, else that of the file of the first route.
   const codes = countryCodes();
   const api = apiCode($('api').value);
-  const best = (list, country) => (list ? [...list].sort((a, b) => Country.fileRank(a.file, country, codes) - Country.fileRank(b.file, country, codes))[0] : null);
+  // On a tie, the one in the calling file.
+  const best = (list, country, from) => (list ? [...list].sort((a, b) => Country.fileRank(a.file, country, codes) - Country.fileRank(b.file, country, codes) || (uid(b) === uid(from)) - (uid(a) === uid(from)))[0] : null);
   const seen = new Set();
   const queue = startRoutes.map(s => ({ r: all.find(r => uid(r) === uid(s) && r.line === s.line) || s, country: api || fileCountries(s.file)[0] || '' }));
   const reached = [];
@@ -2243,7 +2244,7 @@ function referenceFilesFor(startRoutes, project, repo, have, pulledRows = []) {
     seen.add(key);
     visited.push({ r, country });
     for (const name of r.calls || []) {
-      const t = best(byFrom.get(name), country) || best(byId.get(name), country);
+      const t = best(byFrom.get(name), country, r) || best(byId.get(name), country, r);
       if (!t) { if (!missing.includes(name)) missing.push(name); continue; }
       reached.push(t);
       queue.push({ r: t, country });
@@ -3339,27 +3340,48 @@ function drawRouteFlow() {
     steps++;
     let html = `<li><span class="rf-kind">${esc(s.kind)}</span>${s.target ? ` <code>${esc(s.target)}</code>` : ''}` +
       `${s.detail ? ` <span class="rf-detail">${esc(s.detail)}</span>` : ''} ${at(s.file, s.line)}${beanHtml(s)}${templateHtml(s)}`;
-    if (s.missing) {
-      missing++;
-      check(s, null);
-      html += ` <span class="rf-note bad">not found in the Route or Reference Route files</span>`;
-    }
-    if (s.loop) { check(s, s.loop); html += ` <span class="rf-note">back to route ${esc(s.loop.id)}, shown above</span>`; }
-    if (s.deep) html += ' <span class="rf-note">not followed further</span>';
+    if (s.property) html += propertyHtml(s);
+    const { note, sub } = callHtml(s);
+    html += note;
     if (s.children.length) html += `<ol>${s.children.map(stepHtml).join('')}</ol>`;
+    return html + sub + '</li>';
+  };
+  // Where a call leads: note, next to it, and sub, the route it starts.
+  const callHtml = s => {
+    let note = '', sub = '';
+    const unset = s.property && !s.property.calls.length;  // propertyHtml tells why
+    if (s.missing) {
+      missing += unset ? 0 : 1;
+      check(s, null);
+      if (!unset) note += ` <span class="rf-note bad">not found in the Route or Reference Route files</span>`;
+    }
+    if (s.loop) { check(s, s.loop); note += ` <span class="rf-note">back to route ${esc(s.loop.id)}, shown above</span>`; }
+    if (s.again) { check(s, s.again); note += ` <span class="rf-note">route ${esc(s.again.id)}: see the same call above</span>`; }
+    if (s.deep) note += ' <span class="rf-note">not followed further</span>';
     if (s.follow) {
       followed++;
       check(s, s.follow);
       const tag = how(s.follow);
       // Collapsible: Hide / Expand (remembered per route, by its file and line).
       const key = routeKey(s.follow);
-      html += `<details class="rf-sub${s.follow.ref ? ' rf-ref' : ''}" data-key="${esc(key)}"${shownRoutes.has(key) ? ' open' : ''}>` +
+      sub += `<details class="rf-sub${s.follow.ref ? ' rf-ref' : ''}" data-key="${esc(key)}"${shownRoutes.has(key) ? ' open' : ''}>` +
         `<summary class="rf-head">↳ route <code>${esc(s.follow.id || s.follow.from)}</code> ${at(s.follow.file, s.follow.line)}` +
         `${tag ? ` <span class="rf-tag">${esc(tag)}</span>` : ''}${routeRepoTag(s.follow)} ${view.routeFiles[s.follow.file].loc ? fileCountryTag(view.routeFiles[s.follow.file].loc.path, view.code) : ''} <span class="rf-toggle" aria-hidden="true"></span>` +
         ` <span class="rf-count">${s.follow.steps.length} step${s.follow.steps.length === 1 ? '' : 's'}</span></summary>` +
         `<ol>${s.follow.steps.map(stepHtml).join('')}</ol></details>`;
     }
-    return html + '</li>';
+    return { note, sub };
+  };
+  // <toD uri="direct:${exchangeProperty[X]}"/>: each value the file gives the property, with the route it leads to.
+  const propertyHtml = s => {
+    const p = s.property;
+    const name = `<code>${esc(p.name)}</code>`;
+    const other = p.others.length ? ` <span class="rf-note">${p.calls.length ? 'also ' : ''}set when the application runs: ${p.others.map(o => `${esc(o.text) || '(empty)'} ${at(s.file, o.line)}`).join(', ')}</span>` : '';
+    if (!p.calls.length) return ` <span class="rf-note bad">no &lt;setProperty name="${esc(p.name)}"&gt; with a fixed value in this file</span>${other}`;
+    return `${other}<ul class="rf-values">${p.calls.map(c => {
+      const { note, sub } = callHtml({ ...c, file: s.file, line: s.line });
+      return `<li>${name} = <code>${esc(c.value)}</code> <span class="rf-note">set at</span> ${c.lines.map(l => at(s.file, l)).join(', ')}${note}${sub}</li>`;
+    }).join('')}</ul>`;
   };
   const code = view.code;
   // Several routes for the row: a tab each (route id and file), one shown at a time.
