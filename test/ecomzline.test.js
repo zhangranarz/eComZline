@@ -1999,3 +1999,20 @@ test('route files for a country: by file name or folder, picked for the country 
   const follow = code => Camel.followRoutes({ steps: [{ kind: 'to', target: 'direct:audit', line: 1, children: [] }] }, all, 9, undefined, x => (x.c === code ? 0 : x.c ? 2 : 1)).steps[0].follow.file;
   assert.deepStrictEqual(['MY', 'ID', 'SG'].map(follow), [0, 1, 2]);
 });
+
+test('an Endpoint file for a country, by a folder named after it', () => {
+  const C = require('../public/shared/country');
+  const { codes } = C.parseCodes(C.DEFAULT + ', hk=Hong Kong');
+  const j = 'src/main/java/com/acme/endpoint/';
+  const folder = p => (C.ofFolder(p, codes) || {}).code;
+  assert.deepStrictEqual(['sg/PayEndpoint.java', 'Vietnam/PayEndpoint.java', 'indonesia/v2/PayEndpoint.java', 'hong_kong/PayEndpoint.java', 'PayEndpoint.java', 'sgpay/PayEndpoint.java', 'sg/vn/PayEndpoint.java'].map(p => folder(j + p)),
+    ['SG', 'VN', 'ID', 'HK', undefined, undefined, 'VN']);
+  assert.deepStrictEqual(C.ofFile('src/main/resources/routes/singapore/pay.xml', codes), ['SG']);
+  const of = (api, path, file, paths) => { const c = C.ofEndpoint(api, path, codes, paths, j + file); return c && [c.scope, c.code, C.label(c)]; };
+  assert.deepStrictEqual(of('/spl/pay', '/pay', 'sg/PayEndpoint.java'), ['file', 'SG', 'SG Singapore only']);  // no country in the API
+  assert.deepStrictEqual(of('/spl/sg/pay', '/pay', 'singapore/PayEndpoint.java'), ['file', 'SG', 'SG Singapore only']);
+  assert.deepStrictEqual(of('/spl/sg/pay', '/{country}/pay', 'sg/PayEndpoint.java'), ['file', 'SG', 'SG Singapore only']);
+  assert.deepStrictEqual(of('/spl/vn/pay', '/pay', 'sg/PayEndpoint.java'), ['mismatch', 'VN', 'VN Vietnam']);
+  assert.deepStrictEqual(of('/spl/vn/pay', '/vn/pay', 'sg/PayEndpoint.java'), ['only', 'VN', 'VN Vietnam only']);  // the path says more
+  assert.strictEqual(of('/spl/pay', '/pay', 'PayEndpoint.java'), null);
+});

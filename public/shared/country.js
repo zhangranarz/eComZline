@@ -77,13 +77,38 @@
     return own && own.scope === 'only' ? severalOr(own) : own;
   }
 
+  // A folder named after a country, by its code or its name (sg, singapore, hong-kong): the code, or ''.
+  function folderCode(folder, codes) {
+    const plain = x => String(x || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+    return codeOf(folder, codes) || ([...codes].find(([, name]) => name && plain(name) === plain(folder)) || [])[0] || '';
+  }
+
+  // The country an Endpoint file is for, by its path: the nearest folder named after one
+  // (com/acme/endpoint/sg/PaymentEndpoint.java): { code, name, folder } or null.
+  function ofFolder(path, codes) {
+    const folder = String(path || '').split('/').slice(0, -1).reverse().find(f => folderCode(f, codes));
+    const code = folder && folderCode(folder, codes);
+    return code ? { code, name: codes.get(code), folder } : null;
+  }
+
+  // ofMatch, also looking at the path of the Endpoint file:
+  //   'file':     the API's path has no country of its own, or the same: the file is for that country only
+  //   'mismatch': the file is for another country (file: { code, name, folder }) than the API
+  // A fixed country in the code's path says more than the folder.
+  function ofEndpoint(api, path, codes, paths, file) {
+    const c = ofMatch(api, path, codes, paths);
+    const f = ofFolder(file, codes);
+    if (!f || (c && (c.scope === 'only' || c.scope === 'several'))) return c;
+    return c && c.code && c.code !== f.code ? { scope: 'mismatch', code: c.code, name: c.name, file: f } : { scope: 'file', ...f };
+  }
+
   // The countries a route file is for, by its name: payment-id-v2.xml -> ['ID'], payment-sg-my.xml -> ['SG', 'MY'];
   // else by the nearest folder under resources that is a code (resources/routes/id/payment.xml). [] for every country.
   function ofFile(path, codes) {
     const folders = String(path || '').split('/');
     const name = folders.pop().replace(/\.[A-Za-z]+$/, '');
     const inName = [...new Set(name.split(/[^A-Za-z0-9]+/).map(t => codeOf(t, codes)).filter(Boolean))];
-    const folder = folders.slice(folders.lastIndexOf('resources') + 1 || folders.length).reverse().map(f => codeOf(f, codes)).find(Boolean);
+    const folder = folders.slice(folders.lastIndexOf('resources') + 1 || folders.length).reverse().map(f => folderCode(f, codes)).find(Boolean);
     return inName.length ? inName : folder ? [folder] : [];
   }
 
@@ -107,7 +132,7 @@
   // The text of a tag for any of the above.
   function label(c) {
     const country = [c.code, c.name].filter(Boolean).join(' ');
-    return c.scope === 'only' ? `${country} only` : c.scope === 'shared' ? (country ? `${country} · shared` : 'Shared') : c.scope === 'several' ? `${country} + ${c.others.join(', ')}` : country;
+    return c.scope === 'only' || c.scope === 'file' ? `${country} only` : c.scope === 'shared' ? (country ? `${country} · shared` : 'Shared') : c.scope === 'several' ? `${country} + ${c.others.join(', ')}` : country;
   }
   // What it means, in a sentence.
   function meaning(c) {
@@ -116,11 +141,13 @@
       only: `${country} only: the code has a fixed /${(c.code || '').toLowerCase()}/ path.`,
       several: `Not for ${country} only: the same method also has a path for ${(c.others || []).join(', ')}.`,
       shared: `Shared: the code has {${c.variable}} there, so one Endpoint serves every country; its route files can still differ.`,
+      file: `${country} only: the Endpoint file is in the folder "${c.folder}".`,
+      mismatch: c.file && `The Endpoint file is for ${c.file.name || c.file.code}, not ${country}: it is in the folder "${c.file.folder}".`,
       prefix: `The code's path starts after /${(c.code || '').toLowerCase()}/, so the code does not say whether it is for ${country} only.`,
     }[c.scope] || `The API path has /${(c.code || '').toLowerCase()}/. Find Endpoint or Pull shows whether the code is for ${country} only.`;
   }
 
-  const api = { DEFAULT, nameOf, parseCodes, inApi, ofPath, ofMatch, ofFile, fileRank, pickFiles, label, meaning };
+  const api = { DEFAULT, nameOf, parseCodes, inApi, ofPath, ofMatch, ofFolder, ofEndpoint, ofFile, fileRank, pickFiles, label, meaning };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else window.eComZCountry = api;
 })();

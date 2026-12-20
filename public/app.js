@@ -458,8 +458,15 @@ $('api').addEventListener('input', () => store.set('api', $('api').value.trim())
 const countryCodes = () => Country.parseCodes(store.get('countries') || Country.DEFAULT).codes;
 const countryTag = (c, text = c && Country.label(c)) => (c ? `<span class="ctry ${c.scope || 'unknown'}" title="${esc(Country.meaning(c))}">${esc(text)}</span>` : '');
 // Route files can be for a country too: payment-id.xml, payment-id-v2.xml (Country.ofFile).
-// The country of an API: its code, '' for a regional one (no country in it), null without an API.
-const apiCode = api => (String(api || '').trim() ? (Country.inApi(api, countryCodes()) || {}).code || '' : null);
+// The country to trace for: that of the API, else that of the file in the Endpoint box (Country.ofFolder): its code,
+// '' for a regional one, null without an API.
+const apiCode = api => (String(api || '').trim() ? (Country.inApi(api, countryCodes()) || Country.ofFolder(endpointPath(), countryCodes()) || {}).code || '' : null);
+function endpointPath() {
+  const c = parts.find(p => p.key === 'endpoint').fileUrls()[0];
+  try { return c ? Loc.resolveLocation(c.url, c.part.cfg(connection())).path : ''; } catch { return ''; }
+}
+// Two mappings of a family are the same one only for the same country.
+const endpointKeysOf = r => Family.endpointKeys(r).map(k => `${(Country.ofFolder(plainPath(r.file), countryCodes()) || {}).code || ''} ${k}`);
 const regionalTag = title => (countryCodes().size ? `<span class="ctry regional" title="${title}">Regional</span>` : noValue('No country codes in Settings'));
 const fileCountries = path => Country.ofFile(path, countryCodes());
 // code: the API's (apiCode), when the tag is about a file used for it.
@@ -478,14 +485,14 @@ const othersOnlyText = code => (code ? `Only route files for other countries hav
 // left out while the code is not known.
 function showApiCountry(found) {
   const c = found === undefined ? Country.inApi($('api').value, countryCodes()) : found;
-  const regional = !c && apiCode($('api').value) != null && countryCodes().size > 0;
-  $('api-country').innerHTML = c ? `${countryTag(c)} ${esc(Country.meaning(c))}` : regional ? `${regionalTag('No country code in the API path')} No country in the API path: regional route files first, those for a country as reference.` : '';
+  const regional = !c && !!$('api').value.trim() && countryCodes().size > 0;
+  $('api-country').innerHTML = c ? `${countryTag(c)} ${esc(Country.meaning(c))}` : regional ? `${regionalTag('No country code in the API path')} No country in the API path${found === undefined ? '' : ' or the path of the Endpoint file'}: regional route files first, those for a country as reference.` : '';
   $('api-country').hidden = !c && !regional;
 }
 // The same, from the Endpoint index: m is the mapping found.
 function showIndexCountry(m) {
   const same = epIndexes($('conn-url').value).filter(ix => Family.sameRepo(ix, m)).flatMap(ix => ix.rows).filter(r => r.file === m.file && r.cls === m.cls && r.method === m.method);
-  showApiCountry(Country.ofMatch($('api').value, m.path, countryCodes(), same.map(r => r.path)));
+  showApiCountry(Country.ofEndpoint($('api').value, m.path, countryCodes(), same.map(r => r.path), m.file));
 }
 $('api').addEventListener('input', () => showApiCountry());
 $('countries').placeholder = Country.DEFAULT;
@@ -1032,7 +1039,7 @@ async function mapEndpoints() {
   });
   if (run !== epRun) return;
   const own = mapper.merge(results).map(r => ({ ...r, level: 0, browse: browseUrlOf(scan, r.file) }));
-  epRows = Family.markOverrides([...own, ...baseRows(scan, baseIndexes)], Family.endpointKeys);
+  epRows = Family.markOverrides([...own, ...baseRows(scan, baseIndexes)], endpointKeysOf);
   const byText = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
   epRows.sort((a, b) => byText(a.path, b.path) || byText(a.methods, b.methods) || byText(a.file, b.file));
   drawEndpointTable(scan);
@@ -1052,7 +1059,7 @@ async function mapEndpoints() {
 }
 
 // The Country of an Endpoint File row: 'SG', 'Shared' or ''.
-const epCountry = r => { const c = Country.ofPath(r.path, countryCodes()); return !c ? '' : c.scope === 'only' ? c.code : 'Shared'; };
+const epCountry = r => { const c = Country.ofEndpoint('', r.path, countryCodes(), [], plainPath(r.file)); return !c ? '' : c.code || 'Shared'; };
 let epFilter = null;  // the Country shown, null: all
 const epShown = () => epRows.filter(r => epFilter == null || epCountry(r) === epFilter);
 $('ep-country').addEventListener('click', e => {
@@ -1070,7 +1077,7 @@ function drawCountryFilter() {
   const keys = [...counts.keys()].sort((a, b) => last(a) - last(b) || a.localeCompare(b));
   const button = (key, text, title) => `<button type="button" data-country="${key == null ? 'all' : key}" aria-pressed="${epFilter === key}" title="${esc(title)}">${esc(text)}</button>`;
   $('ep-country').innerHTML = `<span>Country:</span>${button(null, `All ${epRows.length}`, 'Every mapping')}` +
-    keys.map(k => button(k, `${k || 'Regional'} ${counts.get(k)}`, k === 'Shared' ? 'A country variable in the path: one Endpoint for every country' : k ? `Paths with /${k.toLowerCase()}/ (${countryCodes().get(k) || k})` : 'No country in the path')).join('');
+    keys.map(k => button(k, `${k || 'Regional'} ${counts.get(k)}`, k === 'Shared' ? 'A country variable in the path: one Endpoint for every country' : k ? `For ${countryCodes().get(k) || k}, by the API path or the folder of the file` : 'No country in the API path or the file path')).join('');
   $('ep-country').hidden = !keys.some(Boolean);
 }
 
@@ -1087,7 +1094,7 @@ function drawEndpointTable(scan) {
     <tr${r.overridden ? ' class="overridden"' : ''}>
       <td>${esc(r.methods) || '<span class="none">—</span>'}</td>
       <td><code>${esc(r.path) || '—'}</code>${r.via ? ` <span class="rf-tag" title="${r.via.includes('constant') ? 'The path uses constants, looked up in the repository. ' : ''}${r.via.includes('inherited') ? 'The mapping is on an interface or parent class.' : ''}">${esc(r.via)}</span>` : ''}</td>
-      <td>${countryTag(Country.ofMatch('', r.path, codes, pathsOf.get(methodKey(r))), epCountry(r)) || regionalTag('No country in the path')}</td>
+      <td>${countryTag(Country.ofEndpoint('', r.path, codes, pathsOf.get(methodKey(r)), plainPath(r.file)), epCountry(r)) || regionalTag('No country in the API path or the file path')}</td>
       <td title="${esc(`${r.cls}.${r.method}(${r.types ? requestOf(r) : ''})`)}"><b>${esc(r.method)}</b>${levelTag(scan, r)}</td>
       <td>${!r.types ? notSaved : r.types.length ? `<code>${esc(requestOf(r))}</code>` : noValue('No parameters')}</td>
       <td>${!r.types ? notSaved : r.returns ? `<code>${esc(r.returns)}</code>` : noValue('No return type found')}</td>
@@ -1389,7 +1396,7 @@ function endpointHits(api) {
     return { ...m, file: w.path, project: w.project, repo: w.repo, top: { project: ix.project, repo: ix.repo } };
   }));
   const extendsIt = (a, b) => !Family.sameRepo(a, b) && familyOf(a).some(r => Family.sameRepo(r, b));
-  const same = (a, b) => Family.endpointKeys(a).some(k => Family.endpointKeys(b).includes(k));
+  const same = (a, b) => endpointKeysOf(a).some(k => endpointKeysOf(b).includes(k));
   return hits.filter(m => !hits.some(x => extendsIt(x.top, m.top) && same(x, m)));
 }
 
@@ -2543,8 +2550,16 @@ function findEndpoint(auto = false) {
   const top = findMatches.filter(m => m.match === findMatches[0].match && Java.pathRank(m.path) === Java.pathRank(findMatches[0].path));
   // Several: those in an endpoint folder before the same path elsewhere (e.g. a controller).
   const inEndpoint = top.filter(m => filesUnder([m.file], 'endpoint, endpoints', '.java').length);
-  const best = inEndpoint.length ? inEndpoint : top;
-  const others = top.length - best.length;
+  const folder = inEndpoint.length ? inEndpoint : top;
+  const others = top.length - folder.length;
+  // Several: those for the country of the API (by the folder of the file, or a fixed country in the path), then the regional
+  // ones; a regional API: the regional ones first.
+  const codes = countryCodes();
+  const want = (Country.inApi(api, codes) || {}).code || '';
+  const rank = m => { const c = Country.ofEndpoint('', m.path, codes, [], m.file); return !c || !c.code ? (want ? 1 : 0) : c.code === want ? 0 : 2; };
+  const first = Math.min(...folder.map(rank));
+  const best = folder.filter(m => rank(m) === first);
+  const otherCountries = folder.filter(m => rank(m) === 2 && first < 2);
   const files = [...new Set(best.map(m => `${m.project}/${m.repo}/${m.file}`))];
   if (files.length === 1) {
     const m = best[0];
@@ -2554,17 +2569,20 @@ function findEndpoint(auto = false) {
     const methods = [...new Set(best.map(x => `${x.cls}.${x.method}()`))].map(esc).join(', ');
     const routes = applyRoutes(best.map(x => x.method), m.project, m.repo, !auto) + applyApiFiles(best.map(x => x.method), m);
     show(`Found <code>${esc(m.path)}</code>${verbs ? ` (${esc(verbs)})` : ''}: <b>${methods}</b> in <code>${esc(m.project)}/${esc(m.repo)}/${esc(m.file)}</code>` +
-      ` (${m.match === 'exact' ? 'exact match' : 'matches end of API'}). The Endpoint box is filled in${auto ? '' : '; Pull from Bitbucket when ready'}.${others ? ` ${others} more mapping${others === 1 ? '' : 's'} of this path outside an endpoint folder: ${esc([...new Set(top.filter(x => !best.includes(x)).map(x => `${x.cls}.${x.method}()`))].join(', '))}.` : ''}${routes}`);
+      ` (${m.match === 'exact' ? 'exact match' : 'matches end of API'}). The Endpoint box is filled in${auto ? '' : '; Pull from Bitbucket when ready'}.${others ? ` ${others} more mapping${others === 1 ? '' : 's'} of this path outside an endpoint folder: ${esc([...new Set(top.filter(x => !best.includes(x)).map(x => `${x.cls}.${x.method}()`))].join(', '))}.` : ''}${otherCountries.length ? ` For ${want ? 'other countries' : 'a country'}: ${otherCountries.map(x => `${esc(x.cls)}.${esc(x.method)}() ${findCountry(x)}`).join(', ')}.` : ''}${routes}`);
     return true;
   }
   show(`<div>${findMatches.length} mappings match <code>${esc(api)}</code> in ${files.length} files. Pick the Endpoint:</div>` +
-    `<div class="table-wrap"><table><thead><tr><th>Match</th><th>HTTP</th><th>Path</th><th>Endpoint</th><th>File</th><th></th></tr></thead><tbody>` +
+    `<div class="table-wrap"><table><thead><tr><th>Match</th><th>HTTP</th><th>Path</th><th>Country</th><th>Endpoint</th><th>File</th><th></th></tr></thead><tbody>` +
     findMatches.map((m, i) => `<tr><td><span class="pill ${m.match}">${m.match === 'exact' ? 'Exact' : 'End of API'}</span></td><td>${esc(m.methods) || '—'}</td>` +
-      `<td><code>${esc(m.path)}</code></td><td>${esc(m.cls)}.<b>${esc(m.method)}</b>()</td><td title="${esc(m.file)}">${esc(m.project)}/${esc(m.repo)} · ${esc(m.file.split('/').pop())}</td>` +
+      `<td><code>${esc(m.path)}</code></td><td>${findCountry(m) || regionalTag('No country in the API path or the file path')}</td><td>${esc(m.cls)}.<b>${esc(m.method)}</b>()</td><td title="${esc(m.file)}">${esc(m.project)}/${esc(m.repo)} · ${esc(m.file.split('/').pop())}</td>` +
       `<td><button type="button" class="find-use" data-i="${i}">Use</button></td></tr>`).join('') +
     '</tbody></table></div>');
   return false;
 }
+
+// The country of a mapping found, as in the Endpoint File list.
+const findCountry = m => countryTag(Country.ofEndpoint('', m.path, countryCodes(), [], m.file), epCountry(m));
 
 $('find-ep').addEventListener('click', () => findEndpoint());
 $('find-ep-result').addEventListener('click', e => {
@@ -2623,7 +2641,10 @@ $('form').addEventListener('submit', async e => {
   } else if ($('api').value.trim() && routeBoxEmpty()) {
     // An Endpoint File but no Route Endpoint File: the API's Endpoint method(s) from the index, then their routes.
     const hits = endpointHits($('api').value);
-    const best = hits.filter(m => m.match === (hits.find(h => h.match === 'exact') ? 'exact' : 'suffix'));
+    const fits = hits.filter(m => m.match === (hits.find(h => h.match === 'exact') ? 'exact' : 'suffix'));
+    // Those of the file in the Endpoint box, when it is in the index: another country's Endpoint can have the same path.
+    const here = fits.filter(m => m.file === endpointPath());
+    const best = here.length ? here : fits;
     if (best.length) {
       const routes = applyRoutes(best.map(m => m.method), best[0].project, best[0].repo);
       if (routes) { showFindResult(routes); said = true; }
@@ -2821,11 +2842,12 @@ function render(results, apiPath, handlers = {}) {
   // The country of each path, also looking at the other paths of the same Endpoint method.
   const codes = countryCodes();
   const everyPath = src('endpoint') != null ? Java.traceFlows({ endpoint: src('endpoint'), endpointRows: endpointRowsOf(files.endpoint) }).rows : [];
-  const countryOf = (r, path) => Country.ofMatch(apiPath, path, codes, everyPath.filter(x => r.endpoint && x.endpoint.declLine === r.endpoint.declLine).flatMap(x => x.paths));
+  const endpointAt = files.endpoint && files.endpoint.loc ? files.endpoint.loc.path : '';
+  const countryOf = (r, path) => Country.ofEndpoint(apiPath, path, codes, everyPath.filter(x => r.endpoint && x.endpoint.declLine === r.endpoint.declLine).flatMap(x => x.paths), endpointAt);
   const apiCountry = flows.rows.length && apiPath ? countryOf(flows.rows[0], flows.rows[0].paths[0]) : undefined;
   showApiCountry(apiCountry);
   const graph = Diagram.flowGraph({ rows: flows.rows, apiPath, routeLines, country: apiCountry ? Country.label(apiCountry) : '' });
-  view = { files, routeFiles, routeHits, routeTab: 0, flows, byName, graph, apiPath, selected: 0, panes: {}, whole: {} };
+  view = { files, routeFiles, routeHits, routeTab: 0, flows, byName, graph, apiPath, code: apiCode(apiPath), selected: 0, panes: {}, whole: {} };
   // The repository traced and its bases. What the first defines comes first, so it is found before a base's.
   const traced = [files.endpoint, ...routeFiles].find(f => f && f.loc);
   view.family = traced ? familyFor(traced.loc) : [];
@@ -3254,13 +3276,13 @@ function drawRouteFlow() {
       const key = routeKey(s.follow);
       html += `<details class="rf-sub${s.follow.ref ? ' rf-ref' : ''}" data-key="${esc(key)}"${shownRoutes.has(key) ? ' open' : ''}>` +
         `<summary class="rf-head">↳ route <code>${esc(s.follow.id || s.follow.from)}</code> ${at(s.follow.file, s.follow.line)}` +
-        `${tag ? ` <span class="rf-tag">${esc(tag)}</span>` : ''}${routeRepoTag(s.follow)} ${view.routeFiles[s.follow.file].loc ? fileCountryTag(view.routeFiles[s.follow.file].loc.path, apiCode(view.apiPath)) : ''} <span class="rf-toggle" aria-hidden="true"></span>` +
+        `${tag ? ` <span class="rf-tag">${esc(tag)}</span>` : ''}${routeRepoTag(s.follow)} ${view.routeFiles[s.follow.file].loc ? fileCountryTag(view.routeFiles[s.follow.file].loc.path, view.code) : ''} <span class="rf-toggle" aria-hidden="true"></span>` +
         ` <span class="rf-count">${s.follow.steps.length} step${s.follow.steps.length === 1 ? '' : 's'}</span></summary>` +
         `<ol>${s.follow.steps.map(stepHtml).join('')}</ol></details>`;
     }
     return html + '</li>';
   };
-  const code = apiCode(view.apiPath);
+  const code = view.code;
   // Several routes for the row: a tab each (route id and file), one shown at a time.
   if (!(view.rfTab >= 0 && view.rfTab < found.length)) view.rfTab = 0;
   const tabs = found.length > 1
@@ -3590,7 +3612,7 @@ function drawRouteTabs(pane) {
       : isRef(k) ? '<span class="tab-count ref" title="Reference Route file">ref</span>'
       : `<span class="tab-count${n ? '' : ' zero'}">${n}</span>`;
     return `<button type="button" class="pane-tab${n || isRef(k) ? '' : ' empty'}" role="tab" data-file="${k}" aria-selected="${k === view.routeTab}"` +
-      ` title="${esc(f.loc ? f.loc.path : f.url)}">${esc(f.loc ? f.loc.path.split('/').pop() : f.url)} ${badge}${repoTag(f.loc)}${f.loc && fileCountries(f.loc.path).length ? ` ${fileCountryTag(f.loc.path, apiCode(view.apiPath))}` : ''}${latest ? releaseTag(latest) : ''}</button>`;
+      ` title="${esc(f.loc ? f.loc.path : f.url)}">${esc(f.loc ? f.loc.path.split('/').pop() : f.url)} ${badge}${repoTag(f.loc)}${f.loc && fileCountries(f.loc.path).length ? ` ${fileCountryTag(f.loc.path, view.code)}` : ''}${latest ? releaseTag(latest) : ''}</button>`;
   }).join('') +
     `<label class="tab-filter" title="Hide the Route files where this row has no route"><input type="checkbox" class="route-hide"${hide ? ' checked' : ''}>` +
     ` Hide files without a route${hidden ? ` (${hidden} hidden)` : !any ? ' (none has one)' : ''}</label>`;

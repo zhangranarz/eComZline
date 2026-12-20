@@ -152,8 +152,8 @@ tr.overridden code, tr.overridden td { color: var(--muted); }
 .pill.suffix, .pill.none { background: var(--hit); }
 /* Country tags: solid when the code is for that country only, outlined when it is not, or not known yet. */
 .ctry { display: inline-block; padding: 0 8px; border: 1px solid var(--accent); border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 18px; white-space: nowrap; color: var(--accent); }
-.ctry.only { background: var(--accent); color: var(--accent-text); }
-.ctry.unknown, .ctry.prefix { border-style: dashed; }
+.ctry.only, .ctry.file { background: var(--accent); color: var(--accent-text); }
+.ctry.unknown, .ctry.prefix, .ctry.mismatch { border-style: dashed; }
 .ctry.other { border-color: var(--border); color: var(--muted); }
 .ctry.regional { border-color: var(--border); color: var(--muted); }
 .api-country { margin-top: 6px; color: var(--muted); font-size: 13px; }
