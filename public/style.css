@@ -272,7 +272,6 @@ pre { margin: 0; overflow: auto; max-height: 75vh; background: var(--code-bg); f
 .pl-line { margin-left: 4px; color: var(--gutter); white-space: nowrap; }
 .pl-more > summary { cursor: pointer; color: var(--accent); }
 .pane-logic { padding: 4px 16px; border-bottom: 1px solid var(--border); }
-.pl-method { margin-top: 4px; font-size: 12px; }
 .rf-check { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
 .rf-check table { margin-top: 4px; }
 .rf-check > summary { cursor: pointer; list-style: none; margin-bottom: 0; }

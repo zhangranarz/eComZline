@@ -1160,7 +1160,7 @@ test('Processor Logic: the demo processors, with the summary from their Javadoc'
   // process() in the parent class: the method of this one that it calls.
   const kyc = processorLogic(sample(JAVA_DIR + 'processor/v3/KYCCheck.java'));
   assert.deepStrictEqual([kyc.method, kyc.note, kyc.rules[0].full], ['handle', 'process() is in the parent class BaseProcessor; this is handle().', 'Sets property kycChecked = true']);
-  assert.strictEqual(processorLogic(sample(JAVA_DIR + 'processor/RefundLimitCheck.java'), 'other'), null);
+  assert.deepStrictEqual(processorLogic(sample(JAVA_DIR + 'processor/RefundLimitCheck.java'), 'other'), { missing: true, parent: '' });
   assert.strictEqual(processorLogic(''), null);
 });
 
@@ -1197,6 +1197,32 @@ test('Processor Logic: conditions, else, switch, loops, catches and calls', () =
   // A lambda, and the lines of its rules.
   const l = processorLogic('class A {\nvoid process(Exchange e) {\nx.items().forEach(i -> {\nif (i.isBad()) {\nthrow new B("b");\n}\n});\n}\n}');
   assert.deepStrictEqual(l.rules.map(r => [r.line, r.full]), [[5, 'For each of x.items(), if i.isBad() → throws B: "b"']]);
+});
+
+test('Processor Logic: the method the route names, else process()', () => {
+  const src = `/** Handles the payment steps. */
+public class PayProcessor extends BaseProcessor {
+  public void process(Exchange e) { e.setProperty("a", 1); }
+  public void updatePaymentResult(Exchange e) { e.setProperty("b", 2); }
+  /** Works out the fee. */
+  public BigDecimal fee(@Header("amount") BigDecimal amt, @ExchangeProperty(Keys.CHANNEL) String ch) { if (amt == null || "VIP".equals(ch)) { return BigDecimal.ZERO; } return amt; }
+}`;
+  const step = xml => Camel.beanRef(Camel.parseRoutes(`<route><from uri="direct:a"/>${xml}</route>`)[0].steps[0]);
+  const read = (xml, text = src) => { const l = processorLogic(text, step(xml).method || 'process'); return l.missing ? l : [l.method, l.from, l.summary, ...l.rules.map(r => r.full)]; };
+  assert.deepStrictEqual(read('<to url="bean:payProcessor"/>'), ['process', 'comment', 'Handles the payment steps.', 'Sets property a = 1']);
+  // The comment of the class is not taken for another method.
+  for (const xml of ['<to url="bean:payProcessor?method=updatePaymentResult"/>', '<to uri="bean://payProcessor?cache=true&amp;method=updatePaymentResult(${exchange})"/>', '<bean ref="payProcessor" method="updatePaymentResult(${body})"/>']) {
+    assert.strictEqual(step(xml).name, 'payProcessor');
+    assert.deepStrictEqual(read(xml), ['updatePaymentResult', 'code', 'Update payment result: sets b.', 'Sets property b = 2'], xml);
+  }
+  assert.deepStrictEqual(read('<to uri="bean:payProcessor?method=fee"/>'), ['fee', 'comment', 'Works out the fee.', 'If header amount is missing or property CHANNEL = "VIP" → returns 0', 'Returns header amount']);
+  // Not in the class: said so, never another method.
+  assert.deepStrictEqual(read('<to uri="bean:payProcessor?method=inParent"/>'), { missing: true, parent: 'BaseProcessor' });
+  // No method named and no process(): as Camel does.
+  const only = 'class A {\npublic void go(String s) { x(s); }\nprivate void x(String s) { throw new B("b"); }\n}';
+  assert.deepStrictEqual(processorLogic(only).note, 'The route names no method and there is no process(): this is go(), the only public method.');
+  assert.strictEqual(processorLogic(only.replace('private', '@Handler public')).method, 'x');
+  assert.deepStrictEqual(processorLogic(only.replace('private', 'public')), { missing: true, parent: '' });
 });
 
 test('Processor Logic: the summary without a Javadoc, and broken code', () => {

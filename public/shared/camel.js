@@ -71,8 +71,8 @@
       return step;
     }
     if (n.name === 'bean') {
-      step.target = (a.ref || a.beanType || '') + (a.method ? `.${a.method}()` : '');
-      step.bean = { bean: a.ref || a.beanType || '', method: a.method || '' };
+      step.target = (a.ref || a.beanType || '') + (a.method ? `.${a.method}${a.method.includes('(') ? '' : '()'}` : '');
+      step.bean = { bean: a.ref || a.beanType || '', method: (a.method || '').replace(/\(.*$/, '').trim() };
     } else if (n.name !== 'log') {
       step.target = a.uri || a.url || a.ref || a.name || a.type || a.exceptionType || a.method || '';
     }
@@ -182,7 +182,7 @@
   function beanCall(step) {
     if (step.kind === 'bean') return step.bean;
     if (!SENDERS.has(step.kind)) return null;
-    const m = /^bean:([^?]+)(?:\?(?:.*&)?method=([^&]+))?/i.exec(step.target);
+    const m = /^bean:(?:\/\/)?([^?]+)(?:\?(?:.*&)?method=([^&]+))?/i.exec(step.target);
     return m ? { bean: m[1], method: m[2] ? decodeURIComponent(m[2]).replace(/\(.*$/, '') : '' } : null;
   }
 

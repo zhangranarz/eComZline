@@ -3479,8 +3479,8 @@ function logicHtml(p, method) {
     p.logic.set(method, found);
   }
   const l = p.logic.get(method);
-  const title = '<span class="pl-title">Processor Logic</span>';
-  if (!l) return `<div class="pl">${title} <span class="rf-note">no ${esc(method)}() that can be read in ${esc(p.simple)}</span></div>`;
+  const title = `<span class="pl-title">Processor Logic</span> <code>${esc(l && l.method ? l.method : method)}()</code>`;
+  if (!l || l.missing) return `<div class="pl">${title} <span class="rf-note">${l ? `there is no ${esc(method)}() in ${esc(p.simple)}${l.parent ? `: it may be in its parent class ${esc(l.parent)}` : ''}` : `${esc(p.simple)} cannot be read`}</span></div>`;
   const key = `${p.key} ${method}`;
   const line = r => `<a href="#" class="pl-line" data-logic="${esc(p.key)}" data-at="${r.line}" title="Show in the Processor pane">line ${r.line}</a>`;
   const item = (r, whole) => `<li class="pl-${r.kind}"><span${!whole && r.text !== r.full ? ` title="${esc(r.full)}"` : ''}>${esc(whole ? r.full : r.text)}</span> ${line(r)}</li>`;
@@ -3892,7 +3892,7 @@ function drawPane(key) {
   msg.hidden = !msg.textContent;
   if (key === 'processor') {
     const p = view.rowProcs[view.procTab];
-    logic.innerHTML = [...p.methods].map(m => (p.methods.size > 1 ? `<div class="pl-method"><code>${esc(m)}()</code></div>` : '') + logicHtml(p, m)).join('');
+    logic.innerHTML = [...p.methods].map(m => logicHtml(p, m)).join('');
     logic.hidden = !logic.innerHTML;
   }
 

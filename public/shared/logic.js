@@ -286,6 +286,9 @@ function envOf(m, caller, args) {
     const [, type, name] = /([\w.$]+(?:\[\])*|\.\.\.)\s+([\w$]+)$/.exec(p.trim()) || [];
     if (!name) return;
     if (/(?:^|\.)(?:Exchange|Message)$/.test(type)) { env.exchange.add(name); return; }
+    // A bean method's parameter that Camel fills in: @Header("amount") BigDecimal amount.
+    const bound = !args && /@(?:[\w.]+\.)?(Header|ExchangeProperty|Property|Variable)\s*\(\s*(?:(?:value|name)\s*=\s*)?("[^"]*"|[\w.$]+)/.exec(p);
+    if (bound) { env.from.set(name, `${bound[1] === 'Header' ? 'header' : bound[1] === 'Variable' ? 'variable' : 'property'} ${keyText(bound[2], env)}`); return; }
     if (!args || args[i] == null) return;
     const text = simplify(args[i], caller);
     if (text !== name && text.length <= 40 && !/[?:]/.test(text)) env.from.set(name, text);
@@ -499,7 +502,8 @@ function commentBefore(src, line) {
 const wordsOf = name => name.replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').split(/[\s_$]+/).map(w => (/^[A-Z\d]{2,}$/.test(w) ? w : w.toLowerCase())).join(' ');
 
 function summaryFromCode(type, method, rules) {
-  const name = upperFirst(wordsOf(type.replace(/(?:Camel)?(?:Processor|Utils?|Bean|Impl|Component)$/, '') || type)) + (/^(?:process|handle)$/.test(method) ? '' : `, ${wordsOf(method)}`);
+  // The words of a method that is named, else those of the class.
+  const name = upperFirst(wordsOf(/^(?:process|handle|execute|invoke|run)$/.test(method) ? type.replace(/(?:Camel)?(?:Processor|Utils?|Bean|Impl|Component)$/, '') || type : method));
   const found = rx => [...new Set(rules.flatMap(r => [...r.full.matchAll(rx)].map(m => m[1])))];
   const listed = (list, n) => list.slice(0, n).join(', ') + (list.length > n ? ` and ${list.length - n} more` : '');
   const says = [
@@ -513,7 +517,9 @@ function summaryFromCode(type, method, rules) {
 }
 
 // What a method of a class does: { summary, full, from: 'comment' | 'code', method, line, note,
-// rules: [{ text, full, line, kind: 'throw' | 'if' | 'set' | 'call' }] } or null when the file has no such class or method.
+// rules: [{ text, full, line, kind: 'throw' | 'if' | 'set' | 'call' }] }; { missing: true, parent } when the class has no such
+// method (parent: the class it extends, or ''), null when the file has no class.
+// name: the method the route names (bean:x?method=name), else process.
 // summary has at most MAX_SUMMARY characters and the text of a rule MAX_RULE; full is the whole one. rules has them all, in the
 // order throws, conditions, values set, calls; MAX_RULES are meant to be shown at first.
 // note: why another method than the one asked for was read.
@@ -525,15 +531,19 @@ function processorLogic(src, name = 'process') {
   let method = cls.methods.get(name);
   let note = '';
   if (!method) {
-    // process() is in the parent class, which calls a method of this one.
-    const parent = (/\bclass\s+[\w$]+(?:<[^{]*?>)?\s+extends\s+([\w.$]+)/.exec(cls.code) || [])[1];
-    method = [...cls.methods.values()].find(m => /\bExchange\b/.test(m.params) && m.name !== type);
-    if (!method || !parent) return null;
-    note = `${name}() is in the parent class ${parent.split('.').pop()}; this is ${method.name}().`;
+    const parent = ((/\bclass\s+[\w$]+(?:<[^{]*?>)?\s+extends\s+([\w.$]+)/.exec(cls.code) || [])[1] || '').split('.').pop();
+    const own = name === 'process' ? [...cls.methods.values()].filter(m => m.name !== type) : [];
+    const head = m => cls.code.slice(Math.max(cls.code.lastIndexOf(';', m.nameAt), cls.code.lastIndexOf('{', m.nameAt), cls.code.lastIndexOf('}', m.nameAt)) + 1, m.nameAt);
+    const open = own.filter(m => /\bpublic\b/.test(head(m)));
+    if (parent && (method = own.find(m => /\bExchange\b/.test(m.params)))) note = `process() is in the parent class ${parent}; this is ${method.name}().`;
+    else if ((method = own.find(m => /@(?:[\w.]+\.)?Handler\b/.test(head(m))))) note = `The route names no method and there is no process(): this is ${method.name}(), marked @Handler.`;
+    else if (!parent && open.length === 1) { [method] = open; note = `The route names no method and there is no process(): this is ${method.name}(), the only public method.`; }
+    if (!method) return { missing: true, parent };
   }
   const lineAt = offset => cls.code.slice(0, offset).split('\n').length;
   const rules = rulesOf(cls, method).map(r => ({ text: clip(r.text, MAX_RULE), full: r.text, line: lineAt(r.at), kind: r.kind }));
-  const comment = commentBefore(text, method.declLine) || commentBefore(text, lineAt(cls.code.search(/\b(?:class|enum|record)\s+[\w$]+/)));
+  // The comment of the class is about process(), not about a method that the route names.
+  const comment = commentBefore(text, method.declLine) || (name === 'process' && commentBefore(text, lineAt(cls.code.search(/\b(?:class|enum|record)\s+[\w$]+/)))) || '';
   const full = comment || summaryFromCode(type, method.name, rules);
   return { summary: clip(full, MAX_SUMMARY), full, from: comment ? 'comment' : 'code', method: method.name, line: method.declLine, note, rules };
 }
