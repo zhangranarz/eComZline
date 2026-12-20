@@ -813,24 +813,29 @@ function searchIndex(rows, api) {
 // method of the Endpoint method's name. apis, controllers: [{ type, name, file, project, repo, level, supers }], a row per
 // method. Of several files: those with the Endpoint's own word (PaymentEndpoint: PaymentApi), then the Controller that
 // belongs to the API (implements it, or PaymentApi…) and the other way round, then those of the lowest level.
+// rank(row): how well a file suits the country traced (Country.folderRank): 2, for another country, only when there is nothing
+// else, and never sure; then the lowest, after the Endpoint's own word. plain(word, row): the word without the country of
+// the file (null: of the Endpoint), so that sg/SgPaymentApi is PaymentEndpoint's own.
 // Returns { api, controller }: each null, { row, sure } (sure: it has the Endpoint's own word, or belongs to
 // the other one that has) or { several: rows }.
 const ownWord = cls => String(cls || '').split('.').pop().replace(/(Impl)$/, '').replace(/(RestEndpoint|Endpoint|RestResource|Resource|Rest|ApiController|Controller|Api|API)$/, '').toLowerCase();
-function findApiFiles(apis, controllers, names, endpointCls) {
+function findApiFiles(apis, controllers, names, endpointCls, { rank = () => 0, plain = w => w } = {}) {
   const filesOf = rows => [...new Map((rows || []).filter(r => names.includes(r.name)).map(r => [`${r.project}/${r.repo}/${r.file}`, r])).values()];
-  const word = ownWord(endpointCls);
+  const word = plain(ownWord(endpointCls), null);
   const narrow = (rows, test) => { const fits = rows.filter(test); return fits.length ? fits : rows; };
   const belongs = (c, a) => (c.supers || []).some(s => s.split('.').pop() === a.type.split('.').pop()) || ownWord(c.type) === ownWord(a.type);
   const lowest = rows => { const n = Math.min(...rows.map(r => r.level || 0)); return rows.filter(r => (r.level || 0) === n); };
-  const own = r => !!word && ownWord(r.type) === word;
-  let a = narrow(filesOf(apis), own), c = narrow(filesOf(controllers), own);
+  const own = r => !!word && plain(ownWord(r.type), r) === word;
+  const nearest = rows => { const n = Math.min(...rows.map(rank)); return rows.filter(r => rank(r) === n); };
+  const choose = rows => nearest(narrow(narrow(filesOf(rows), r => rank(r) < 2), own));
+  let a = choose(apis), c = choose(controllers);
   if (a.length === 1) c = narrow(c, x => belongs(x, a[0]));
   else if (c.length === 1) a = narrow(a, x => belongs(c[0], x));
   a = lowest(a);
   c = lowest(c);
   if (a.length === 1) c = narrow(c, x => belongs(x, a[0]));
   const pair = a.length === 1 && c.length === 1 && belongs(c[0], a[0]) && (own(a[0]) || own(c[0]));
-  const result = rows => (rows.length === 1 ? { row: rows[0], sure: own(rows[0]) || pair } : rows.length ? { several: rows } : null);
+  const result = rows => (rows.length === 1 ? { row: rows[0], sure: rank(rows[0]) < 2 && (own(rows[0]) || pair) } : rows.length ? { several: rows } : null);
   return { api: result(a), controller: result(c) };
 }
 

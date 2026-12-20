@@ -2016,3 +2016,24 @@ test('an Endpoint file for a country, by a folder named after it', () => {
   assert.deepStrictEqual(of('/spl/vn/pay', '/vn/pay', 'sg/PayEndpoint.java'), ['only', 'VN', 'VN Vietnam only']);  // the path says more
   assert.strictEqual(of('/spl/pay', '/pay', 'PayEndpoint.java'), null);
 });
+
+test('API and Controller files for a country, by a folder named after it', () => {
+  const C = require('../public/shared/country');
+  const { findApiFiles } = require('../public/shared/java');
+  const { codes } = C.parseCodes(C.DEFAULT);
+  const row = (file, supers = []) => ({ type: file.split('/').pop(), name: 'pay', file: `com/acme/api/${file}.java`, project: 'P', repo: 'r', level: 0, supers });
+  const apis = ['PaymentApi', 'sg/SgPaymentApi', 'vietnam/PaymentApi', 'sg/OtherApi'].map(f => row(f));
+  const ctls = [row('PaymentApiController'), row('sg/SgPaymentApiController', ['SgPaymentApi']), row('vietnam/PaymentApiController')];
+  const find = (code, a = apis, c = ctls, ep = 'com/acme/endpoint/PaymentEndpoint.java') => {
+    const f = findApiFiles(a, c, ['pay'], 'PaymentEndpoint', { rank: r => C.folderRank(r.file, code, codes), plain: (w, r) => C.plainWord(w, r ? r.file : ep, codes) });
+    return [f.api, f.controller].map(x => x && (x.row ? [x.row.file.replace('com/acme/api/', ''), x.sure] : x.several.length));
+  };
+  assert.deepStrictEqual(find('SG'), [['sg/SgPaymentApi.java', true], ['sg/SgPaymentApiController.java', true]]);
+  assert.deepStrictEqual(find('VN'), [['vietnam/PaymentApi.java', true], ['vietnam/PaymentApiController.java', true]]);
+  assert.deepStrictEqual(find('TH'), [['PaymentApi.java', true], ['PaymentApiController.java', true]]);  // regional
+  assert.deepStrictEqual(find(''), find('TH'));
+  assert.deepStrictEqual(find('TH', [apis[1]], []), [['sg/SgPaymentApi.java', false], null]);  // only for another country: not sure
+  assert.deepStrictEqual(find('TH', [apis[1], apis[2]], []), [2, null]);
+  assert.deepStrictEqual(['sgpayment', 'paymentsingapore', 'sg', 'payment'].map(w => C.plainWord(w, 'api/sg/X.java', codes)), ['payment', 'payment', 'sg', 'payment']);
+  assert.strictEqual(C.plainWord('sgpayment', 'api/X.java', codes), 'sgpayment');
+});

@@ -121,6 +121,23 @@
     return own.includes(code) ? 0 : own.length ? 2 : 1;
   }
 
+  // The same for a Java file, by its folders (ofFolder).
+  function folderRank(path, code, codes) {
+    if (code == null) return 0;
+    const own = (ofFolder(path, codes) || {}).code;
+    return !own ? (code ? 1 : 0) : own === code ? 0 : 2;
+  }
+
+  // A class name's word (sgpayment) without the country of its file at the start or the end: payment.
+  function plainWord(word, path, codes) {
+    const c = ofFolder(path, codes);
+    for (const x of c ? [c.name, c.code].map(n => String(n || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')).filter(Boolean) : []) {
+      if (word.length > x.length && word.startsWith(x)) return word.slice(x.length);
+      if (word.length > x.length && word.endsWith(x)) return word.slice(0, -x.length);
+    }
+    return word;
+  }
+
   // The items (routes) of a country, by their file (pathOf): those of its own files, then the regional ones, each in the order
   // given. left: those for other countries only (reference); with nothing else, they are used after all (others: true).
   function pickFiles(items, pathOf, code, codes) {
@@ -147,7 +164,7 @@
     }[c.scope] || `The API path has /${(c.code || '').toLowerCase()}/. Find Endpoint or Pull shows whether the code is for ${country} only.`;
   }
 
-  const api = { DEFAULT, nameOf, parseCodes, inApi, ofPath, ofMatch, ofFolder, ofEndpoint, ofFile, fileRank, pickFiles, label, meaning };
+  const api = { DEFAULT, nameOf, parseCodes, inApi, ofPath, ofMatch, ofFolder, ofEndpoint, ofFile, fileRank, folderRank, plainWord, pickFiles, label, meaning };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else window.eComZCountry = api;
 })();

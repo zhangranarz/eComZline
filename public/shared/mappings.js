@@ -364,9 +364,12 @@ function createMapper({ files, read }) {
     return out;
   }
 
+  // Those that suit the country traced best: rank(path), 0 the best (see Country.folderRank).
+  const nearest = (list, pathOf, rank) => { const n = Math.min(...list.map(x => rank(pathOf(x)))); return list.filter(x => rank(pathOf(x)) === n); };
+
   // A class by its simple name, when the repository has exactly one.
-  async function onlyClass(name) {
-    const paths = byName.get(name + '.java') || [];
+  async function onlyClass(name, rank = () => 0) {
+    const paths = nearest(byName.get(name + '.java') || [], p => p, rank);
     const file = paths.length === 1 ? await parse(paths[0]) : null;
     const type = file && file.types.find(t => t.qualified === name);
     return type ? { file, type } : null;
@@ -379,7 +382,8 @@ function createMapper({ files, read }) {
   //   'name':  XxxEndpoint -> XxxApi and XxxController, when they have such a method.
   // Returns { api, controller, several }: each of the first two null or { path, cls, how };
   // several: class names when more than one fits and none is chosen.
-  async function behindEndpoint(path, names, beans = []) {
+  // rank(path): of several classes that fit, those with the lowest are used.
+  async function behindEndpoint(path, names, beans = [], rank = () => 0) {
     const file = await parse(path);
     const found = { api: null, controller: null, several: [] };
     const type = file && (file.types.find(t => t.kind && hasMethod({ file, type: t }, names)) || null);
@@ -396,6 +400,7 @@ function createMapper({ files, read }) {
       if (found.controller) return;
       let impls = (await implementersOf(ref)).filter(x => x.file.path !== path);
       if (impls.length > 1) { const named = impls.filter(x => /Controller/.test(x.type.name)); if (named.length) impls = named; }
+      impls = nearest(impls, x => x.file.path, rank);
       if (impls.length === 1) set('controller', impls[0], how);
       else if (impls.length) found.several = impls.map(x => x.type.name);
     };
@@ -409,17 +414,17 @@ function createMapper({ files, read }) {
 
     for (const b of beans) {
       if (found.controller) break;
-      const ref = b.cls ? await byFullName(b.cls.split('$')[0], path) : await onlyClass(b.name.charAt(0).toUpperCase() + b.name.slice(1));
+      const ref = b.cls ? await byFullName(b.cls.split('$')[0], path) : await onlyClass(b.name.charAt(0).toUpperCase() + b.name.slice(1), rank);
       if (ref && hasMethod(ref, names)) await pair(ref, 'route');
     }
 
     const stem = type.name.replace(/(RestEndpoint|Endpoint|RestResource|Resource|Rest)$/, '');
     if (stem !== type.name && stem) {
       for (const n of [`${stem}Controller`, `${stem}ApiController`, `${stem}ControllerImpl`, `${stem}ApiImpl`]) {
-        const ref = found.controller ? null : await onlyClass(n);
+        const ref = found.controller ? null : await onlyClass(n, rank);
         if (ref && isConcrete(ref.type) && hasMethod(ref, names)) await pair(ref, 'name');
       }
-      const api = found.api ? null : await onlyClass(`${stem}Api`);
+      const api = found.api ? null : await onlyClass(`${stem}Api`, rank);
       if (api && api.type.kind === 'interface' && hasMethod(api, names)) set('api', api, 'name');
     }
     if (found.controller) found.several = [];

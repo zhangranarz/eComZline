@@ -477,6 +477,12 @@ function fileCountryTag(path, code = null) {
   const names = own.map(c => countryCodes().get(c) || c).join(', ');
   return `<span class="ctry ${wrong ? 'other' : 'only'}" title="${esc(`Route file for ${names}, by its file or folder name${wrong ? `; the API is ${code ? `for ${countryCodes().get(code) || code}` : 'regional'}` : ''}`)}">${esc(own.join(', '))}</span>`;
 }
+// The same for a Java file (Endpoint, API, Controller): by a folder named after the country (Country.ofFolder).
+function folderTag(path, code = null) {
+  const c = Country.ofFolder(path, countryCodes());
+  const wrong = c && code != null && c.code !== code;
+  return c ? `<span class="ctry ${wrong ? 'other' : 'only'}" title="${esc(`For ${c.name || c.code}: the file is in the folder "${c.folder}"${wrong ? `; the API is ${code ? `for ${countryCodes().get(code) || code}` : 'regional'}` : ''}`)}">${esc(c.code)}</span>` : '';
+}
 // What makes two routes of a family the same one (Family.routeKeys): only in files for the same countries.
 const routeKeysOf = (r, path) => Family.routeKeys(r).map(k => `${[...fileCountries(path)].sort().join(',')} ${k}`);
 // For messages: there were only files for (other) countries.
@@ -511,6 +517,8 @@ $('countries').addEventListener('input', () => {
   showApiCountry();
   if (repoScan && epRows.length) drawEndpointTable(repoScan);
   if (repoScan && rmRows.length) drawRouteTable(repoScan);
+  apiFileList.draw();
+  controllerFileList.draw();
 });
 
 const parts = [
@@ -1121,6 +1129,19 @@ function methodList(prefix, folders, columns, read) {
   const classPath = r => plainPath(r.file).replace(/^.*?(?:^|\/)src\/main\/java\//, '');
   let rows = [];
   let runs = 0;
+  function draw() {
+    if (!repoScan || !rows.length) return;
+    const scan = repoScan;
+    const mark = Loc.isCloud(scan.cfg) ? '#lines-' : '#';
+    el('table').querySelector('tbody').innerHTML = rows.map(r => `
+    <tr${r.overridden ? ' class="overridden"' : ''}>
+      <td title="${esc(`${r.type}.${r.name}(${r.types.join(', ')})`)}"><b>${esc(r.name)}</b>${levelTag(scan, r)}</td>
+      <td>${folderTag(plainPath(r.file)) || regionalTag('No country in the file path')}</td>
+      ${columns.map(c => `<td>${c.html(r)}</td>`).join('')}
+      <td><a href="${esc(browseUrlOf(scan, r.file))}${mark}${r.line}" target="_blank" rel="noopener" title="${esc(plainPath(r.file))}">${esc(nameOf(r))}:${r.line}</a></td>
+      <td><code class="file-path">${esc(folderOf(r)) || '/'}</code></td>
+    </tr>`).join('');
+  }
   async function map() {
     if (!repoScan) return;
     const scan = repoScan;
@@ -1153,14 +1174,7 @@ function methodList(prefix, folders, columns, read) {
     if (run !== runs || repoScan !== scan) return;
     rows = files.flatMap(r => (found.get(r.file) || []).map(m => ({ ...m, ...r })));
     const saved = saveMethodIndex(prefix, scan, rows);
-    const mark = Loc.isCloud(scan.cfg) ? '#lines-' : '#';
-    el('table').querySelector('tbody').innerHTML = rows.map(r => `
-    <tr${r.overridden ? ' class="overridden"' : ''}>
-      <td title="${esc(`${r.type}.${r.name}(${r.types.join(', ')})`)}"><b>${esc(r.name)}</b>${levelTag(scan, r)}</td>
-      ${columns.map(c => `<td>${c.html(r)}</td>`).join('')}
-      <td><a href="${esc(browseUrlOf(scan, r.file))}${mark}${r.line}" target="_blank" rel="noopener" title="${esc(plainPath(r.file))}">${esc(nameOf(r))}:${r.line}</a></td>
-      <td><code class="file-path">${esc(folderOf(r)) || '/'}</code></td>
-    </tr>`).join('');
+    draw();
     el('table').hidden = el('copy').hidden = !rows.length;
     const own = rows.filter(r => !r.level);
     const ownFiles = new Set(own.map(r => r.file)).size;
@@ -1180,8 +1194,8 @@ function methodList(prefix, folders, columns, read) {
   el('folder').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); map(); } });
   mapButton(prefix, map);
   el('copy').addEventListener('click', async () => {
-    const text = [['Class', 'API Method', ...columns.flatMap(c => c.copy.map(x => x[0])), 'File', 'Line', 'File path', 'Repository'],
-      ...rows.map(r => [r.type, r.name, ...columns.flatMap(c => c.copy.map(x => x[1](r))), nameOf(r), r.line, folderOf(r), levelText(repoScan, r)])]
+    const text = [['Class', 'API Method', 'Country', ...columns.flatMap(c => c.copy.map(x => x[0])), 'File', 'Line', 'File path', 'Repository'],
+      ...rows.map(r => [r.type, r.name, (Country.ofFolder(plainPath(r.file), countryCodes()) || {}).code || (countryCodes().size ? 'Regional' : ''), ...columns.flatMap(c => c.copy.map(x => x[1](r))), nameOf(r), r.line, folderOf(r), levelText(repoScan, r)])]
       .map(cols => cols.join('\t')).join('\n');
     try {
       await navigator.clipboard.writeText(text);
@@ -1190,7 +1204,7 @@ function methodList(prefix, folders, columns, read) {
       setRepoStatus('Clipboard not available in this browser.', true);
     }
   });
-  return { map };
+  return { map, draw };
 }
 
 const noValue = title => `<span class="none" title="${title}">—</span>`;
@@ -2307,9 +2321,14 @@ function fillFromLists(names, endpoint, sureOnly = false) {
   if (partly && !family.some(r => Family.sameRepo(r, boxRepo))) return none;
   const lists = { api: methodRows('af', family), controller: methodRows('cf', family) };
   if (!lists.api && !lists.controller) return { ...none, noList: true };
+  // A file in the folder of a country (api/sg/PaymentApi.java) is for that country: its own first, then the regional ones.
+  const code = apiCode($('api').value);
+  const codes = countryCodes();
   const notEndpoint = r => !(Family.sameRepo(r, endpoint) && r.file === endpoint.file);
   const rowsOf = list => { const fits = rows => rows.filter(r => names.includes(r.name) && notEndpoint(r)); return list ? (fits(list.mine).length ? fits(list.mine) : fits(list.others)) : []; };
-  const found = Java.findApiFiles(rowsOf(lists.api), rowsOf(lists.controller), names, endpoint.cls);
+  const found = Java.findApiFiles(rowsOf(lists.api), rowsOf(lists.controller), names, endpoint.cls, {
+    rank: r => Country.folderRank(r.file, code, codes), plain: (word, r) => Country.plainWord(word, r ? r.file : endpoint.file, codes),
+  });
   const hits = empty.filter(f => found[f.key] && found[f.key].row && (found[f.key].sure || !sureOnly));
   const home = family[0];
   if (!partly && hits.length) {
@@ -2326,12 +2345,13 @@ function fillFromLists(names, endpoint, sureOnly = false) {
     rememberFilled(box, filled.map(x => x.f));
   }
   const method = esc(names.join(', '));
-  const several = empty.filter(f => found[f.key] && found[f.key].several).map(f => ` ${f.title}: ${found[f.key].several.length} files have ${method}(), so none was chosen: ${found[f.key].several.slice(0, 8).map(r => `<code>${esc(r.file.split('/').pop())}</code>`).join(', ')}.`).join('');
+  const several = empty.filter(f => found[f.key] && found[f.key].several).map(f => ` ${f.title}: ${found[f.key].several.length} files have ${method}(), so none was chosen: ${found[f.key].several.slice(0, 8).map(r => `<code>${esc(r.file.split('/').pop())}</code> ${folderTag(r.file, code)}`.trim()).join(', ')}.`).join('');
   const missing = empty.filter(f => !found[f.key]).map(f => f.title);
   return {
     filled,
     html: (filled.length ? `APIController: ${filled.map(({ f }) => f.title).join(' and ')} filled in from the Repository lists, by the method ${method}(): ${filled.map(({ at, row, sure }) =>
-      `<code>${esc(at.path.split('/').pop())}</code> (line ${row.line}${sure ? '' : '; only the method name fits: check it'}${Family.sameRepo(at, home) ? '' : `; in ${esc(at.repo)}`})`).join(', ')}.` : `APIController: nothing filled in from the Repository lists.`) + several +
+      `<code>${esc(at.path.split('/').pop())}</code>${Country.ofFolder(at.path, codes) ? ` ${folderTag(at.path, code)}` : ''} (line ${row.line}${
+      Country.folderRank(at.path, code, codes) === 2 ? `; for ${esc(Country.ofFolder(at.path, codes).name)}, there is none ${code ? `for ${esc(codes.get(code) || code)} or regional` : 'that is regional'}: check it` : sure ? '' : '; only the method name fits: check it'}${Family.sameRepo(at, home) ? '' : `; in ${esc(at.repo)}`})`).join(', ')}.` : `APIController: nothing filled in from the Repository lists.`) + several +
       (missing.length ? ` No ${missing.join(' or ')} in the lists has ${method}().` : ''),
   };
 }
@@ -2452,7 +2472,7 @@ async function addFromCode(results, names, endpoint, cfgOf, conn) {
       return (await fetchFile({ key: 'x', label: 'Java', url: w.path }, cfgOf(w), conn)).content ?? null;
     },
   });
-  const found = await mapper.behindEndpoint(start, names, beans.filter(b => b.name || b.cls));
+  const found = await mapper.behindEndpoint(start, names, beans.filter(b => b.name || b.cls), p => Country.folderRank(plainPath(p), apiCode($('api').value), countryCodes()));
   const HOW = { calls: 'from the Endpoint\'s calls', route: 'from the bean in its route', name: 'by name only: check it' };
   const filled = [];
   if (!partly && (found.api || found.controller)) {
@@ -2886,6 +2906,7 @@ function render(results, apiPath, handlers = {}) {
   const names = list => list.map(m => `${esc(m.name)}()`).join(', ') || none;
   // How an API/Controller method was found: by the Endpoint method's name, or by following its calls.
   const by = (r, k) => (r.linkedBy && r.linkedBy[k] === 'name' ? ' <small>(same name)</small>' : '');
+  const ofCountry = k => (files[k].loc && Country.ofFolder(files[k].loc.path, codes) ? ` ${folderTag(files[k].loc.path, apiCode(apiPath))}` : '');
   const match = r => (r.match ? `<span class="pill ${r.match}">${r.match === 'exact' ? 'Exact match' : 'Matches end of API'}</span>` : none);
   // The Command: the class named by the Controller's handler (with its validator), else the calls found.
   const commandCell = r => {
@@ -2906,8 +2927,8 @@ function render(results, apiPath, handlers = {}) {
       <td>${match(r)}</td>
       <td>${r.endpoint ? `${esc(r.endpoint.name)}()` : none}</td>
       <td>${src('route') != null ? (r.routes && r.routes.length ? r.routes.map(routeCell).join('<br>') : none) : notPulled}</td>
-      <td>${src('api') != null ? names(r.api) + by(r, 'api') : notPulled}</td>
-      <td>${src('controller') != null ? names(r.controller) + by(r, 'controller') : notPulled}</td>
+      <td>${src('api') != null ? names(r.api) + by(r, 'api') + ofCountry('api') : notPulled}</td>
+      <td>${src('controller') != null ? names(r.controller) + by(r, 'controller') + ofCountry('controller') : notPulled}</td>
       <td>${commandCell(r)}</td>
     </tr>`).join('') ||
     `<tr><td colspan="8" class="none">${src('endpoint') == null ? 'The Endpoint file was not pulled.' : apiPath ? 'No Endpoint mapping matches this API.' : 'No mappings found in the Endpoint.'}</td></tr>`;
