@@ -1741,6 +1741,7 @@ function drawRouteTable(scan) {
       <td>${r.froms.map(u => `<code>${esc(u)}</code>${r.dups.includes(u) ? ' <span class="pill dup" title="Another route has the same From URI">duplicate</span>' : ''}`).join('<br>') || '<span class="none">(no from)</span>'}</td>
       <td>${fileCountryTag(r.file) || regionalTag('No country in the file name')}</td>
       <td><a href="${esc(r.browse)}${cloud ? '#lines-' : '#'}${r.line}" target="_blank" rel="noopener" title="${esc(plainPath(r.file))}">${esc(r.file.split('/').pop())}:${r.line}</a></td>
+      <td><code class="file-path">${esc(plainPath(r.file).split('/').slice(0, -1).join('/')) || '/'}</code></td>
     </tr>`).join('');
   $('rm-table').hidden = !rmRows.length;
   $('rm-copy').hidden = !rmRows.length;
@@ -2011,7 +2012,7 @@ $('bm-copy').addEventListener('click', async () => {
 });
 
 $('rm-copy').addEventListener('click', async () => {
-  const text = [['Route Id', 'From URI', 'Country', 'File', 'Line', 'Repository'], ...rmRows.map(r => [r.id, r.froms.join(', '), fileCountries(r.file).join(', ') || (countryCodes().size ? 'Regional' : ''), plainPath(r.file), r.line, levelText(repoScan, r)])].map(cols => cols.join('\t')).join('\n');
+  const text = [['Route Id', 'From URI', 'Country', 'File', 'Line', 'File path', 'Repository'], ...rmRows.map(r => [r.id, r.froms.join(', '), fileCountries(r.file).join(', ') || (countryCodes().size ? 'Regional' : ''), r.file.split('/').pop(), r.line, plainPath(r.file).split('/').slice(0, -1).join('/'), levelText(repoScan, r)])].map(cols => cols.join('\t')).join('\n');
   try {
     await navigator.clipboard.writeText(text);
     setRepoStatus(`${rmRows.length} routes copied (tab-separated, pastes into Excel).`);
