@@ -1976,3 +1976,24 @@ test('countries in API paths: for one country only, shared, or not said by the c
   assert.deepStrictEqual(['/vn/pay', '/{countryCode}/pay', '/{id}/pay', '/pay'].map(p => (C.ofPath(p, codes) || {}).scope), ['only', 'shared', undefined, undefined]);
   assert.deepStrictEqual(['/sg/pay', '/{country}/pay'].map(p => C.ofPath(p, new Map())), [null, null]);
 });
+
+test('route files for a country: by file name or folder, picked for the country of the API', () => {
+  const C = require('../public/shared/country');
+  const { codes } = C.parseCodes(C.DEFAULT);
+  const r = 'src/main/resources/routes/';
+  assert.deepStrictEqual(['payment-id.xml', 'payment-my.xml', 'payment-id-v2.xml', 'payment_SG.xml', 'sg.payment.xml', 'payment-sg-my.xml', 'payment.xml', 'paymentId.xml', 'idle-v2.xml', 'id/payment.xml', 'id/payment-my.xml']
+    .map(f => C.ofFile(r + f, codes).join()), ['ID', 'MY', 'ID', 'SG', 'SG', 'SG,MY', '', '', '', 'ID', 'MY']);
+  assert.deepStrictEqual(C.ofFile('src/main/java/com/my/pay.xml', codes), []);  // only folders under resources
+  const files = ['payment.xml', 'payment-id.xml', 'payment-my.xml', 'payment-id-v2.xml'];
+  const pick = (code, list = files) => { const p = C.pickFiles(list, f => f, code, codes); return [p.use, p.left, p.others]; };
+  assert.deepStrictEqual(pick('ID'), [['payment-id.xml', 'payment-id-v2.xml', 'payment.xml'], ['payment-my.xml'], false]);
+  assert.deepStrictEqual(pick('SG'), [['payment.xml'], ['payment-id.xml', 'payment-my.xml', 'payment-id-v2.xml'], false]);
+  assert.deepStrictEqual(pick('SG', ['payment-id.xml']), [['payment-id.xml'], [], true]);
+  assert.deepStrictEqual(pick(''), [files, [], false]);
+
+  // A call goes to the route of the country, whatever the order of the files.
+  const xml = msg => `<routes><route id="audit"><from uri="direct:audit"/><log message="${msg}"/></route></routes>`;
+  const all = [[0, 'MY'], [1, 'ID'], [2, '']].map(([file, c]) => ({ route: Camel.parseRoutes(xml(c))[0], file, c }));
+  const follow = code => Camel.followRoutes({ steps: [{ kind: 'to', target: 'direct:audit', line: 1, children: [] }] }, all, 9, undefined, x => (x.c === code ? 0 : x.c ? 2 : 1)).steps[0].follow.file;
+  assert.deepStrictEqual(['MY', 'ID', 'SG'].map(follow), [0, 1, 2]);
+});

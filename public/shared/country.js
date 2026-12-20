@@ -77,6 +77,31 @@
     return own && own.scope === 'only' ? severalOr(own) : own;
   }
 
+  // The countries a route file is for, by its name: payment-id-v2.xml -> ['ID'], payment-sg-my.xml -> ['SG', 'MY'];
+  // else by the nearest folder under resources that is a code (resources/routes/id/payment.xml). [] for every country.
+  function ofFile(path, codes) {
+    const folders = String(path || '').split('/');
+    const name = folders.pop().replace(/\.[A-Za-z]+$/, '');
+    const inName = [...new Set(name.split(/[^A-Za-z0-9]+/).map(t => codeOf(t, codes)).filter(Boolean))];
+    const folder = folders.slice(folders.lastIndexOf('resources') + 1 || folders.length).reverse().map(f => codeOf(f, codes)).find(Boolean);
+    return inName.length ? inName : folder ? [folder] : [];
+  }
+
+  // How well a file suits a country: 0 made for it, 1 for every country, 2 for others only. Without a country: 0.
+  function fileRank(path, code, codes) {
+    if (!code) return 0;
+    const own = ofFile(path, codes);
+    return own.includes(code) ? 0 : own.length ? 2 : 1;
+  }
+
+  // The items (routes) of a country, by their file (pathOf): those of its own files, then those for every country, each in the order
+  // given. left: those for other countries only; with nothing else, they are used after all (others: true).
+  function pickFiles(items, pathOf, code, codes) {
+    const by = [0, 1, 2].map(n => items.filter(x => fileRank(pathOf(x), code, codes) === n));
+    const use = [...by[0], ...by[1]];
+    return use.length || !by[2].length ? { use, left: by[2], others: false } : { use: by[2], left: [], others: true };
+  }
+
   // The text of a tag for any of the above.
   function label(c) {
     const country = [c.code, c.name].filter(Boolean).join(' ');
@@ -88,12 +113,12 @@
     return {
       only: `${country} only: the code has a fixed /${(c.code || '').toLowerCase()}/ path.`,
       several: `Not for ${country} only: the same method also has a path for ${(c.others || []).join(', ')}.`,
-      shared: `Shared: the code has {${c.variable}} there, the same code for every country.`,
+      shared: `Shared: the code has {${c.variable}} there, so one Endpoint serves every country; its route files can still differ.`,
       prefix: `The code's path starts after /${(c.code || '').toLowerCase()}/, so the code does not say whether it is for ${country} only.`,
     }[c.scope] || `The API path has /${(c.code || '').toLowerCase()}/. Find Endpoint or Pull shows whether the code is for ${country} only.`;
   }
 
-  const api = { DEFAULT, nameOf, parseCodes, inApi, ofPath, ofMatch, label, meaning };
+  const api = { DEFAULT, nameOf, parseCodes, inApi, ofPath, ofMatch, ofFile, fileRank, pickFiles, label, meaning };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else window.eComZCountry = api;
 })();

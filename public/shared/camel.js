@@ -132,11 +132,13 @@
   // ({ id, from, file, line, steps }); one with no such route gets .missing; one back into a route
   // already on the way gets .loop; deeper than maxDepth gets .deep.
   // Every step gets .file: the file it is in (startFile for the start route's own steps).
-  function followRoutes(start, all, startFile, maxDepth = 8) {
+  // rank(x): of several routes with the same <from uri> (or id), the one with the lowest rank is followed, else the first.
+  function followRoutes(start, all, startFile, maxDepth = 8, rank = () => 0) {
     // A call is matched to the route whose <from uri> has its name, else to the route with that id.
     const index = new Map();
     const byId = new Map();
-    for (const x of all) {
+    const ranked = all.map((x, i) => ({ x, i, n: rank(x) })).sort((a, b) => a.n - b.n || a.i - b.i).map(r => r.x);
+    for (const x of ranked) {
       for (const name of fromUris(x.route).map(internalName)) if (name && !index.has(name)) index.set(name, x);
       if (x.route.id && !byId.has(x.route.id)) byId.set(x.route.id, x);
     }
