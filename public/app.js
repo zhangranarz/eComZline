@@ -10,6 +10,7 @@ const Mappings = window.eComZMappings;
 const Family = window.eComZFamily;
 const Country = window.eComZCountry;
 const Template = window.eComZTemplate;
+const Logic = window.eComZLogic;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // The tool was called StoryZLine before: what that version saved in this browser moves to the new names, once.
@@ -3363,7 +3364,7 @@ function drawRouteFlow() {
     const state = p.state === 'loading' ? ' <span class="rf-note">pulling…</span>'
       : p.state === 'error' ? ` <span class="rf-note bad">${esc(p.file.error)}</span>`
       : p.state === 'nopath' ? ' <span class="rf-note bad">can\'t tell where its Java file is</span>' : '';
-    return `${methodLink} <a href="#" class="rf-proc" data-proc="${esc(p.key)}" title="${esc(p.cls)}">→ class ${esc(p.simple)}</a>${repoTag(p.file && p.file.loc)}${p.path && Country.ofFolder(plainPath(p.path), countryCodes()) ? ` ${folderTag(plainPath(p.path), view.flowCountry)}` : ''}${def.byName || p.via === 'name' ? ' <span class="rf-tag" title="Matched by class name only: check it is the right class">by name</span>' : ''}${profile(def)}${state}${others}`;
+    return `${methodLink} <a href="#" class="rf-proc" data-proc="${esc(p.key)}" title="${esc(p.cls)}">→ class ${esc(p.simple)}</a>${repoTag(p.file && p.file.loc)}${p.path && Country.ofFolder(plainPath(p.path), countryCodes()) ? ` ${folderTag(plainPath(p.path), view.flowCountry)}` : ''}${def.byName || p.via === 'name' ? ' <span class="rf-tag" title="Matched by class name only: check it is the right class">by name</span>' : ''}${profile(def)}${state}${others}${logicHtml(p, r.method || 'process')}`;
   };
   // A velocity: or freemarker: step: a link to its template (the Template pane).
   const templateHtml = s => {
@@ -3463,6 +3464,52 @@ function drawRouteFlow() {
   $('route-flow-state').className = 'state' + (refs.size && !bad ? ' ok' : '');
   drawRouteFlowButtons();
 }
+
+// ---- Processor Logic: what a Processor's method does, read from its code by fixed rules (shared/logic.js) ----
+
+// What the user hid (the rules of a method) and opened (those after the first ones), kept while the page is open.
+const logicHidden = new Set();
+const logicMore = new Set();
+function logicHtml(p, method) {
+  if (p.state !== 'ok') return '';
+  if (!p.logic) p.logic = new Map();
+  if (!p.logic.has(method)) {
+    let found = null;
+    try { found = Logic.processorLogic(p.file.content, method); } catch { /* code it cannot read: says so below */ }
+    p.logic.set(method, found);
+  }
+  const l = p.logic.get(method);
+  const title = '<span class="pl-title">Processor Logic</span>';
+  if (!l) return `<div class="pl">${title} <span class="rf-note">no ${esc(method)}() that can be read in ${esc(p.simple)}</span></div>`;
+  const key = `${p.key} ${method}`;
+  const line = r => `<a href="#" class="pl-line" data-logic="${esc(p.key)}" data-at="${r.line}" title="Show in the Processor pane">line ${r.line}</a>`;
+  const item = (r, whole) => `<li class="pl-${r.kind}"><span${!whole && r.text !== r.full ? ` title="${esc(r.full)}"` : ''}>${esc(whole ? r.full : r.text)}</span> ${line(r)}</li>`;
+  const first = l.rules.slice(0, Logic.MAX_RULES), rest = l.rules.slice(Logic.MAX_RULES);
+  // Under "more": the other rules, after those above that were shortened, in full.
+  const cut = first.filter(r => r.text !== r.full);
+  const more = [rest.length ? `+ ${rest.length} more` : '', cut.length || l.summary !== l.full ? 'shortened text in full' : ''].filter(Boolean).join(', ');
+  const from = l.from === 'comment' ? '<span class="rf-tag" title="The first sentence of the Javadoc: check that it still fits the code">from comment</span>'
+    : '<span class="rf-tag" title="Made from the class name and the rules below: there is no Javadoc">from code</span>';
+  return `<details class="pl" data-logic-key="${esc(key)}"${logicHidden.has(key) ? '' : ' open'}><summary>${title} <span class="pl-summary"${l.summary !== l.full ? ` title="${esc(l.full)}"` : ''}>${esc(l.summary)}</span> ${from} <span class="rf-toggle" aria-hidden="true"></span></summary>` +
+    (l.note ? `<p class="rf-note">${esc(l.note)}</p>` : '') +
+    (first.length ? `<ul>${first.map(r => item(r, false)).join('')}</ul>` : `<p class="rf-note">No rule recognised in ${esc(l.method)}(): read the code.</p>`) +
+    (more ? `<details class="pl-more" data-more-key="${esc(key)}"${logicMore.has(key) ? ' open' : ''}><summary>${more}</summary>${l.summary !== l.full ? `<p>${esc(l.full)}</p>` : ''}<ul>${[...cut, ...rest].map(r => item(r, true)).join('')}</ul></details>` : '') +
+    '</details>';
+}
+document.addEventListener('toggle', e => {
+  const d = e.target.dataset || {};
+  if (d.logicKey) { if (e.target.open) logicHidden.delete(d.logicKey); else logicHidden.add(d.logicKey); }
+  if (d.moreKey) { if (e.target.open) logicMore.add(d.moreKey); else logicMore.delete(d.moreKey); }
+}, true);
+document.addEventListener('click', e => {
+  const a = e.target.closest && e.target.closest('a[data-logic]');
+  if (!a || !view) return;
+  e.preventDefault();
+  const i = view.rowProcs.findIndex(p => p.key === a.dataset.logic);
+  if (i < 0) return;
+  view.procTab = i;
+  jumpTo('processor', Number(a.dataset.at));
+});
 
 // The reference check under the Route flow: each route reference, and the route it leads to (or not).
 function referenceCheck(refs, at, how) {
@@ -3778,6 +3825,8 @@ function drawPane(key) {
   const f = paneFile(key);
   const pane = view.panes[key];
   const q = cls => pane.querySelector('.' + cls);
+  const logic = q('pane-logic');
+  logic.hidden = true;
   if (key === 'processor' || key === 'template') drawProcTabs(pane, key);
   if (!f && key === 'template') {
     const t = view.rowTemplates[view.templateTab];
@@ -3841,6 +3890,11 @@ function drawPane(key) {
       : `No line in ${view.routeFiles.length > 1 ? 'this' : 'the'} Route file matches this API: showing the whole file.`)
     : row ? `No ${f.label} method for this row: showing the whole file.` : '';
   msg.hidden = !msg.textContent;
+  if (key === 'processor') {
+    const p = view.rowProcs[view.procTab];
+    logic.innerHTML = [...p.methods].map(m => (p.methods.size > 1 ? `<div class="pl-method"><code>${esc(m)}()</code></div>` : '') + logicHtml(p, m)).join('');
+    logic.hidden = !logic.innerHTML;
+  }
 
   const lines = f.content.split(/\r?\n/);
   const markSet = new Set(marks);

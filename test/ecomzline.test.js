@@ -1144,6 +1144,73 @@ test('Route flow: values of a property from other files, when its own file has n
     [{ name: 'P', value: 'ok.route', lines: [1, 6] }, { name: 'P', value: 'direct:x', lines: [5] }]);
 });
 
+// ---- Processor Logic (public/shared/logic.js) ----
+
+const { processorLogic, MAX_SUMMARY, MAX_RULE } = require('../public/shared/logic');
+const JAVA_DIR = 'banking-api/src/main/java/com/base/';
+const rulesOf = (body, rest = '') => processorLogic(`public class XProcessor implements Processor {\n${rest}\npublic void process(Exchange exchange) {\n${body}\n}\n}`).rules.map(r => r.full);
+
+test('Processor Logic: the demo processors, with the summary from their Javadoc', () => {
+  const l = processorLogic(sample(JAVA_DIR + 'processor/RefundLimitCheck.java'));
+  assert.strictEqual(l.from, 'comment');
+  assert.match(l.summary, /^Stops refunds above the daily limit/);
+  assert.deepStrictEqual(l.rules.map(r => [r.line, r.kind, r.full]), [
+    [18, 'throw', 'If header amount is present and header amount > DAILY_LIMIT (500000) → throws IllegalArgumentException: "Refund above the daily limit"']]);
+  assert.ok(l.rules[0].text.length <= MAX_RULE && l.rules[0].text.endsWith('…'));
+  // process() in the parent class: the method of this one that it calls.
+  const kyc = processorLogic(sample(JAVA_DIR + 'processor/v3/KYCCheck.java'));
+  assert.deepStrictEqual([kyc.method, kyc.note, kyc.rules[0].full], ['handle', 'process() is in the parent class BaseProcessor; this is handle().', 'Sets property kycChecked = true']);
+  assert.strictEqual(processorLogic(sample(JAVA_DIR + 'processor/RefundLimitCheck.java'), 'other'), null);
+  assert.strictEqual(processorLogic(''), null);
+});
+
+test('Processor Logic: conditions, else, switch, loops, catches and calls', () => {
+  assert.deepStrictEqual(rulesOf(`
+    String channel = exchange.getIn().getHeader("channel", String.class);
+    if (channel == null) { return; }
+    if ("SPL".equals(channel) || Channel.QUICK.equals(channel)) exchange.setProperty(DEST, "quick");
+    else if (!StringUtils.isBlank(channel) && !blocked(channel)) { exchange.setProperty(DEST, "normal"); }
+    else throw new StateException("No route for " + channel);
+    limitService.check(channel); log.info("if (x) { }");`,
+  'private static final String DEST = "DEST_ROUTE"; private LimitService limitService;\nboolean blocked(String c) { return c.startsWith("X"); }'), [
+    'If no condition from line 8 on applies → throws StateException: "No route for …"',
+    'If header channel is missing → does nothing more',
+    'If header channel = "SPL" or header channel = QUICK → sets property DEST_ROUTE = "quick"',
+    'If header channel is not empty and header channel does not start with "X" → sets property DEST_ROUTE = "normal"',
+    'Calls limitService.check()',
+  ]);
+  assert.deepStrictEqual(rulesOf(`
+    Request r = exchange.getIn().getBody(Request.class);
+    switch (r.getType()) { case "A": case "B": exchange.setProperty("k", 1); break; default: exchange.setProperty("k", 2); }
+    for (Item i : r.getItems()) { if (i.getAmount().compareTo(BigDecimal.ZERO) <= 0) { throw new BadException(Codes.BAD_ITEM); } }
+    try { r.setStatus("OK"); r.setCode("1"); } catch (IOException | SqlException e) { log.error("x", e); } catch (Exception e) { throw e; }`), [
+    'For each i in r.items, if i.amount <= 0 → throws BadException (BAD_ITEM)',
+    'On Exception → throws it again',
+    'If r.type = "A" or "B" → sets property k = 1',
+    'If r.type is anything else → sets property k = 2',
+    'On IOException or SqlException → goes on (the error is only logged or ignored)',
+    'Sets on r: status, code',
+  ]);
+  // Private methods are read where they are called, with what is passed; a method calling itself ends.
+  assert.deepStrictEqual(rulesOf('check(exchange.getIn().getHeader("ref", String.class));',
+    'private void check(String v) { if (v == null || v.trim().isEmpty()) throw new RefException("No ref"); check(v); }'), ['If header ref is missing or empty → throws RefException: "No ref"']);
+  // A lambda, and the lines of its rules.
+  const l = processorLogic('class A {\nvoid process(Exchange e) {\nx.items().forEach(i -> {\nif (i.isBad()) {\nthrow new B("b");\n}\n});\n}\n}');
+  assert.deepStrictEqual(l.rules.map(r => [r.line, r.full]), [[5, 'For each of x.items(), if i.isBad() → throws B: "b"']]);
+});
+
+test('Processor Logic: the summary without a Javadoc, and broken code', () => {
+  const src = `/** The Class LimitCheckProcessor. */\npublic class LimitCheckProcessor {\n private LimitService limitService;\n public void process(Exchange e) { if (limitService.over()) { throw new LimitException("x"); } e.setProperty("limitOk", true); } }`;
+  const l = processorLogic(src);
+  assert.deepStrictEqual([l.from, l.summary], ['code', 'Limit check: can stop with LimitException; sets limitOk.']);
+  const long = processorLogic(`/** ${'Long words here '.repeat(20)}. */\nclass A { void process(Exchange e) { } }`);
+  assert.ok(long.summary.length <= MAX_SUMMARY && long.full.length > MAX_SUMMARY);
+  assert.deepStrictEqual(long.rules, []);
+  // Any cut-off file ends, without an error.
+  const rich = sample(JAVA_DIR + 'processor/ValidateSubmitProcessor.java');
+  for (let n = 0; n < rich.length; n += 7) processorLogic(rich.slice(0, n));
+});
+
 test('Reference Route file: base routes are found by <from uri>, else by route id', () => {
   const files = ['payment-spl-1.1.xml', 'base/base-routes.xml'];
   const all = files.flatMap((f, i) => Camel.parseRoutes(sample(ROUTE_DIR + f)).map(route => ({ route, file: i, ref: i === 1 })));
