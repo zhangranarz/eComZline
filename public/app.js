@@ -475,7 +475,7 @@ function fileCountryTag(path, code = null) {
   if (!own.length) return '';
   const wrong = code != null && !own.includes(code);
   const names = own.map(c => countryCodes().get(c) || c).join(', ');
-  return `<span class="ctry ${wrong ? 'other' : 'only'}" title="${esc(`Route file for ${names}, by its file or folder name${wrong ? `; the API is ${code ? `for ${countryCodes().get(code) || code}` : 'regional'}` : ''}`)}">${esc(own.join(', '))}</span>`;
+  return `<span class="ctry ${wrong ? 'other' : 'only'}" title="${esc(`For ${names}, by its file or folder name${wrong ? `; the API is ${code ? `for ${countryCodes().get(code) || code}` : 'regional'}` : ''}`)}">${esc(own.join(', '))}</span>`;
 }
 // The same for a Java file (Endpoint, API, Controller): by a folder named after the country (Country.ofFolder).
 function folderTag(path, code = null) {
@@ -521,6 +521,7 @@ $('countries').addEventListener('input', () => {
   controllerFileList.draw();
   processorList.draw();
   utilList.draw();
+  drawTemplates();
 });
 
 const parts = [
@@ -1623,6 +1624,7 @@ async function mapRoutes() {
 
 let tmRows = [];
 let tmRun = 0;
+let drawTemplates = () => {};  // draws the list again, set by mapTemplates
 let rmDone = false;  // the Routes list is complete
 const TM_FOLDERS = 'template, templates';
 const TM_FILES = ['.vm', '.ftl'];
@@ -1649,6 +1651,7 @@ async function mapTemplates() {
   const run = ++tmRun;
   const folder = $('tm-folder').value.trim() || TM_FOLDERS;
   tmRows = [];
+  drawTemplates = () => {};
   $('tm-table').hidden = $('tm-copy').hidden = $('tm-note').hidden = true;
   $('tm-state').textContent = 'reading the routes…';
   $('tm-state').className = 'state';
@@ -1704,17 +1707,19 @@ async function mapTemplates() {
     else rowOf.get(file).versions = Template.serviceVersions(res.content, file);
   });
   if (run !== tmRun || repoScan !== scan) return;
-  $('tm-table').querySelector('tbody').innerHTML = tmRows.map(r => `
+  drawTemplates = () => { $('tm-table').querySelector('tbody').innerHTML = tmRows.map(r => `
     <tr${r.overridden ? ' class="overridden"' : ''}>
       <td><code>${esc(r.resource)}</code>${r.file ? levelTag(scan, r) : ''}</td>
+      <td>${r.file ? fileCountryTag(r.file) || regionalTag('No country in the file name or its folders') : '<span class="none">—</span>'}</td>
       <td>${r.versions && r.versions.length ? versionHtml(r.versions, v => `<a href="${esc(browseUrlOf(scan, r.file))}${mark}${v.line}" target="_blank" rel="noopener" title="serviceVersionNumber, line ${v.line}">`)
         : `<span class="none" title="${r.versions ? 'No serviceVersionNumber in this file' : r.file ? 'Not read' : 'Template not found'}">${r.versions || !r.file ? '—' : '?'}</span>`}</td>
       <td>${r.uses.map(useHtml).join('<br>') || '<span class="none">—</span>'}</td>
-      <td>${r.file ? `<code class="file-path">${esc(plainPath(r.file).split('/').slice(0, -1).join('/')) || '/'}</code>` : '<span class="none">—</span>'}</td>
       <td>${r.file ? `<a href="${esc(browseUrlOf(scan, r.file))}" target="_blank" rel="noopener" title="${esc(plainPath(r.file))}">${esc(r.file.split('/').pop())}</a>`
         : r.several ? `<span class="rf-note bad" title="${esc(r.several.map(plainPath).join(', '))}">${r.several.length} files of this name, in other folders</span>`
         : `<span class="rf-note bad">${complete ? 'not in the repository' : 'not found (the file list is incomplete)'}</span>`}</td>
-    </tr>`).join('');
+      <td>${r.file ? `<code class="file-path">${esc(plainPath(r.file).split('/').slice(0, -1).join('/')) || '/'}</code>` : '<span class="none">—</span>'}</td>
+    </tr>`).join(''); };
+  drawTemplates();
   $('tm-table').hidden = $('tm-copy').hidden = !tmRows.length;
   const own = rows.filter(r => !r.level);
   const used = own.filter(r => r.uses.length).length;
@@ -1734,9 +1739,9 @@ async function mapTemplates() {
 }
 
 $('tm-copy').addEventListener('click', async () => {
-  const text = [['Template', 'Service version', 'Used by route', 'Route file', 'Line', 'File path', 'File', 'Repository'],
-    ...tmRows.flatMap(r => (r.uses.length ? r.uses : [null]).map(u => [r.resource, (r.versions || []).map(v => v.value + (v.from ? ` (${v.from})` : '')).join(', ').replace(/\s+/g, ' '), u ? u.id : '', u ? plainPath(u.file) : '', u ? u.line : '',
-      plainPath(r.file).split('/').slice(0, -1).join('/'), r.file ? r.file.split('/').pop() : 'not found', r.file ? levelText(repoScan, r) : '']))].map(cols => cols.join('\t')).join('\n');
+  const text = [['Template', 'Country', 'Service version', 'Used by route', 'Route file', 'Line', 'File', 'File path', 'Repository'],
+    ...tmRows.flatMap(r => (r.uses.length ? r.uses : [null]).map(u => [r.resource, r.file ? fileCountries(r.file).join(', ') || (countryCodes().size ? 'Regional' : '') : '', (r.versions || []).map(v => v.value + (v.from ? ` (${v.from})` : '')).join(', ').replace(/\s+/g, ' '), u ? u.id : '', u ? plainPath(u.file) : '', u ? u.line : '',
+      r.file ? r.file.split('/').pop() : 'not found', plainPath(r.file).split('/').slice(0, -1).join('/'), r.file ? levelText(repoScan, r) : '']))].map(cols => cols.join('\t')).join('\n');
   try {
     await navigator.clipboard.writeText(text);
     setRepoStatus(`${tmRows.length} templates copied (tab-separated, pastes into Excel).`);
