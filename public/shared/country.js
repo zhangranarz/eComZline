@@ -87,15 +87,17 @@
     return inName.length ? inName : folder ? [folder] : [];
   }
 
-  // How well a file suits a country: 0 made for it, 1 for every country, 2 for others only. Without a country: 0.
+  // How well a file suits an API of a country: 0 made for it, 1 regional (no country in its name), 2 for others only.
+  // code '': a regional API, 0 for regional files and 2 for those of a country; null: no API, 0 for all.
   function fileRank(path, code, codes) {
-    if (!code) return 0;
+    if (code == null) return 0;
     const own = ofFile(path, codes);
+    if (!code) return own.length ? 2 : 0;
     return own.includes(code) ? 0 : own.length ? 2 : 1;
   }
 
-  // The items (routes) of a country, by their file (pathOf): those of its own files, then those for every country, each in the order
-  // given. left: those for other countries only; with nothing else, they are used after all (others: true).
+  // The items (routes) of a country, by their file (pathOf): those of its own files, then the regional ones, each in the order
+  // given. left: those for other countries only (reference); with nothing else, they are used after all (others: true).
   function pickFiles(items, pathOf, code, codes) {
     const by = [0, 1, 2].map(n => items.filter(x => fileRank(pathOf(x), code, codes) === n));
     const use = [...by[0], ...by[1]];

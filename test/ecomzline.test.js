@@ -1989,7 +1989,9 @@ test('route files for a country: by file name or folder, picked for the country 
   assert.deepStrictEqual(pick('ID'), [['payment-id.xml', 'payment-id-v2.xml', 'payment.xml'], ['payment-my.xml'], false]);
   assert.deepStrictEqual(pick('SG'), [['payment.xml'], ['payment-id.xml', 'payment-my.xml', 'payment-id-v2.xml'], false]);
   assert.deepStrictEqual(pick('SG', ['payment-id.xml']), [['payment-id.xml'], [], true]);
-  assert.deepStrictEqual(pick(''), [files, [], false]);
+  assert.deepStrictEqual(pick(''), [['payment.xml'], ['payment-id.xml', 'payment-my.xml', 'payment-id-v2.xml'], false]);  // a regional API
+  assert.deepStrictEqual(pick('', ['payment-id.xml']), [['payment-id.xml'], [], true]);
+  assert.deepStrictEqual(pick(null), [files, [], false]);  // no API
 
   // A call goes to the route of the country, whatever the order of the files.
   const xml = msg => `<routes><route id="audit"><from uri="direct:audit"/><log message="${msg}"/></route></routes>`;

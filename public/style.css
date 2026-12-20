@@ -154,7 +154,8 @@ tr.overridden code, tr.overridden td { color: var(--muted); }
 .ctry { display: inline-block; padding: 0 8px; border: 1px solid var(--accent); border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 18px; white-space: nowrap; color: var(--accent); }
 .ctry.only { background: var(--accent); color: var(--accent-text); }
 .ctry.unknown, .ctry.prefix { border-style: dashed; }
-.ctry.other { border-color: var(--err); color: var(--err); }
+.ctry.other { border-color: var(--border); color: var(--muted); }
+.ctry.regional { border-color: var(--border); color: var(--muted); }
 .api-country { margin-top: 6px; color: var(--muted); font-size: 13px; }
 .country-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 13px; }
 .country-filter button { padding: 2px 10px; font-size: 12px; }
