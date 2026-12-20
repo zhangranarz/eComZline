@@ -519,6 +519,8 @@ $('countries').addEventListener('input', () => {
   if (repoScan && rmRows.length) drawRouteTable(repoScan);
   apiFileList.draw();
   controllerFileList.draw();
+  processorList.draw();
+  utilList.draw();
 });
 
 const parts = [
@@ -1338,10 +1340,18 @@ function componentIndexes(routeFile) {
   return [...mine, ...ixs.filter(x => !mine.includes(x))];
 }
 
+// How well a class suits the country traced, by its folder: that of the API, else that of the route shown (flowCountry).
+const componentRank = r => Country.folderRank(plainPath(r.file), view.code || view.flowCountry || '', countryCodes());
 // Runs find(rows) on each index in turn: the first { row } or { several }, with its project and repo.
+// Of several classes, those that suit the country best.
 function searchComponents(routeFile, find) {
   for (const ix of componentIndexes(routeFile)) {
-    const hit = find(ix.rows);
+    let hit = find(ix.rows);
+    if (hit && hit.several) {
+      const lowest = Math.min(...hit.several.map(componentRank));
+      const best = hit.several.filter(r => componentRank(r) === lowest);
+      hit = best.length === 1 ? { row: best[0] } : { several: best };
+    }
     if (hit) return { ...hit, project: ix.project, repo: ix.repo };
   }
   return null;
@@ -1359,11 +1369,13 @@ function classNameDef(name, routeFile, line) {
 // A bean name as a @Component from the Components index: the Route file's repository first.
 function componentDef(name, routeFile, line) {
   if (!name) return null;
-  for (const ix of componentIndexes(routeFile)) {
-    const c = ix.rows.find(r => r.name === name);
-    if (c) return { id: name, cls: c.cls, file: routeFile, line, component: true, annotation: c.annotation || 'Component', list: c.list, javaFile: c.file, project: ix.project, repo: ix.repo };
-  }
-  return null;
+  // Several of that name: the first of those that suit the country best.
+  const named = componentIndexes(routeFile).flatMap(ix => ix.rows.filter(r => r.name === name).map(c => ({ c, ix })));
+  const lowest = Math.min(...named.map(x => componentRank(x.c)));
+  const first = named.find(x => componentRank(x.c) === lowest);
+  if (!first) return null;
+  const { c, ix } = first;
+  return { id: name, cls: c.cls, file: routeFile, line, component: true, annotation: c.annotation || 'Component', list: c.list, javaFile: c.file, project: ix.project, repo: ix.repo };
 }
 
 // Every saved index for a Bitbucket URL.
@@ -1757,7 +1769,21 @@ let bmRows = [];
 // prefix: of the element ids and the saved index; folders: the default names; oldFolders: an earlier
 // default, which moves to the new one. Returns { rows, map } (map: reads the files and draws the list).
 function componentList(prefix, folders, oldFolders = '') {
-  const self = { rows: [], map };
+  const self = { rows: [], map, draw };
+  function draw() {
+    if (!repoScan || !self.rows.length) return;
+    const scan = repoScan;
+    const cloud = Loc.isCloud(scan.cfg);
+    const at = (r, line) => `${esc(r.browse)}${line ? (cloud ? '#lines-' : '#') + line : ''}`;
+    $(prefix + '-table').querySelector('tbody').innerHTML = self.rows.map(r => `
+      <tr${r.overridden ? ' class="overridden"' : ''}>
+        <td>${r.component ? `<code>${esc(r.component.name)}</code>${r.component.explicit ? '' : ' <small>(default)</small>'}${r.component.annotation !== 'Component' ? ` <small>@${esc(r.component.annotation)}</small>` : ''}${r.dup ? ' <span class="pill dup" title="Another class has the same component name">duplicate</span>' : ''}` : '<span class="none" title="No @Component, @Service, @Named or similar on this class">N/A</span>'}</td>
+        <td>${folderTag(plainPath(r.file)) || regionalTag('No country in the file path')}</td>
+        <td>${r.fqcn ? `<code>${esc(r.fqcn)}</code>${r.kind !== 'class' ? ` <small>${esc(r.kind)}</small>` : ''}${r.processor ? ' <span class="rf-tag" title="Implements Camel Processor">Processor</span>' : ''}` : '<span class="none">—</span>'}${levelTag(scan, r)}</td>
+        <td><a href="${at(r, r.line)}" target="_blank" rel="noopener" title="${esc(plainPath(r.file))}">${esc(r.file.split('/').pop())}</a></td>
+        <td><code class="file-path">${esc(plainPath(r.file).split('/').slice(0, -1).join('/')) || '/'}</code></td>
+      </tr>`).join('');
+  }
   let current = 0;
   const key = prefix + 'Folder';
   $(prefix + '-folder').value = !store.get(key) || store.get(key) === oldFolders ? folders : store.get(key);
@@ -1813,11 +1839,12 @@ function componentList(prefix, folders, oldFolders = '') {
     // As in Bean: by Component (like Bean Id); then Processors without one; other classes last.
     const inOrder = (a, b) => (!a.component - !b.component) || byText(a.component ? a.component.name : '', b.component ? b.component.name : '') || (!a.processor - !b.processor) || a.level - b.level || byText(a.file, b.file);
     self.rows.sort(inOrder);
-    // The same component name on two classes: Spring would refuse to start.
+    // The same component name on two classes: Spring would refuse to start. Those of different countries are not loaded together.
+    const nameKey = r => `${(Country.ofFolder(plainPath(r.file), countryCodes()) || {}).code || ''} ${r.component.name}`;
     const count = new Map();
-    for (const r of self.rows) if (r.component) count.set(r.component.name, (count.get(r.component.name) || 0) + 1);
+    for (const r of self.rows) if (r.component) count.set(nameKey(r), (count.get(nameKey(r)) || 0) + 1);
     for (const r of self.rows) {
-      r.dup = !!r.component && count.get(r.component.name) > 1;
+      r.dup = !!r.component && count.get(nameKey(r)) > 1;
       r.fqcn = r.cls ? (r.pkg ? `${r.pkg}.${r.cls}` : r.cls) : '';
     }
     // The bases' classes, from their saved lists. A class or component name that is also here is overridden.
@@ -1827,17 +1854,8 @@ function componentList(prefix, folders, oldFolders = '') {
     self.rows = Family.markOverrides([...own, ...baseRows(scan, baseIndexes, r => ({
       component: r.name ? { name: r.name, explicit: r.explicit, annotation: r.annotation || 'Component' } : null,
       pkg: '', cls: r.cls, fqcn: r.cls, kind: r.kind || 'class', processor: !!r.processor, line: r.line,
-    }))], r => [r.component && `name ${r.component.name}`, r.fqcn && `class ${r.fqcn}`].filter(Boolean)).sort(inOrder);
-    const cloud = Loc.isCloud(scan.cfg);
-    const at = (r, line) => `${esc(r.browse)}${line ? (cloud ? '#lines-' : '#') + line : ''}`;
-    // Columns as in Bean, without Defined in: Component (like Bean Id), Class, File path (its folder), Java file.
-    $(prefix + '-table').querySelector('tbody').innerHTML = self.rows.map(r => `
-      <tr${r.overridden ? ' class="overridden"' : ''}>
-        <td>${r.component ? `<code>${esc(r.component.name)}</code>${r.component.explicit ? '' : ' <small>(default)</small>'}${r.component.annotation !== 'Component' ? ` <small>@${esc(r.component.annotation)}</small>` : ''}${r.dup ? ' <span class="pill dup" title="Another class has the same component name">duplicate</span>' : ''}` : '<span class="none" title="No @Component, @Service, @Named or similar on this class">N/A</span>'}</td>
-        <td>${r.fqcn ? `<code>${esc(r.fqcn)}</code>${r.kind !== 'class' ? ` <small>${esc(r.kind)}</small>` : ''}${r.processor ? ' <span class="rf-tag" title="Implements Camel Processor">Processor</span>' : ''}` : '<span class="none">—</span>'}${levelTag(scan, r)}</td>
-        <td><code class="file-path">${esc(plainPath(r.file).split('/').slice(0, -1).join('/')) || '/'}</code></td>
-        <td><a href="${at(r, r.line)}" target="_blank" rel="noopener" title="${esc(plainPath(r.file))}">${esc(r.file.split('/').pop())}</a></td>
-      </tr>`).join('');
+    }))], r => [r.component && `name ${nameKey(r)}`, r.fqcn && `class ${r.fqcn}`].filter(Boolean)).sort(inOrder);
+    draw();
     $(prefix + '-table').hidden = !self.rows.length;
     $(prefix + '-copy').hidden = !self.rows.length;
     // Bean Java files not in the repository may be found in this list: draw the Bean list again.
@@ -1860,8 +1878,8 @@ function componentList(prefix, folders, oldFolders = '') {
   }
 
   $(prefix + '-copy').addEventListener('click', async () => {
-    const text = [['Component', 'Default name', 'Annotation', 'Class', 'Camel Processor', 'File path', 'Java file', 'Repository'],
-      ...self.rows.map(r => [r.component ? r.component.name : 'N/A', r.component && !r.component.explicit ? 'yes' : '', r.component ? r.component.annotation : '', r.fqcn, r.processor ? 'yes' : '', plainPath(r.file).split('/').slice(0, -1).join('/'), r.file.split('/').pop(), levelText(repoScan, r)])].map(cols => cols.join('\t')).join('\n');
+    const text = [['Component', 'Default name', 'Annotation', 'Country', 'Class', 'Camel Processor', 'Java file', 'File path', 'Repository'],
+      ...self.rows.map(r => [r.component ? r.component.name : 'N/A', r.component && !r.component.explicit ? 'yes' : '', r.component ? r.component.annotation : '', (Country.ofFolder(plainPath(r.file), countryCodes()) || {}).code || (countryCodes().size ? 'Regional' : ''), r.fqcn, r.processor ? 'yes' : '', r.file.split('/').pop(), plainPath(r.file).split('/').slice(0, -1).join('/'), levelText(repoScan, r)])].map(cols => cols.join('\t')).join('\n');
     try {
       await navigator.clipboard.writeText(text);
       setRepoStatus(`${self.rows.length} classes copied (tab-separated, pastes into Excel).`);
@@ -3296,7 +3314,7 @@ function drawRouteFlow() {
     const state = p.state === 'loading' ? ' <span class="rf-note">pulling…</span>'
       : p.state === 'error' ? ` <span class="rf-note bad">${esc(p.file.error)}</span>`
       : p.state === 'nopath' ? ' <span class="rf-note bad">can\'t tell where its Java file is</span>' : '';
-    return `${methodLink} <a href="#" class="rf-proc" data-proc="${esc(p.key)}" title="${esc(p.cls)}">→ class ${esc(p.simple)}</a>${repoTag(p.file && p.file.loc)}${def.byName || p.via === 'name' ? ' <span class="rf-tag" title="Matched by class name only: check it is the right class">by name</span>' : ''}${profile(def)}${state}${others}`;
+    return `${methodLink} <a href="#" class="rf-proc" data-proc="${esc(p.key)}" title="${esc(p.cls)}">→ class ${esc(p.simple)}</a>${repoTag(p.file && p.file.loc)}${p.path && Country.ofFolder(plainPath(p.path), countryCodes()) ? ` ${folderTag(plainPath(p.path), view.flowCountry)}` : ''}${def.byName || p.via === 'name' ? ' <span class="rf-tag" title="Matched by class name only: check it is the right class">by name</span>' : ''}${profile(def)}${state}${others}`;
   };
   // A velocity: or freemarker: step: a link to its template (the Template pane).
   const templateHtml = s => {
@@ -3347,6 +3365,7 @@ function drawRouteFlow() {
   $('route-flow').innerHTML = tabs + found.map(({ route, file, release, latest, path }, i) => {
     // Its calls go to the routes of the same country: the API's, else that of its file.
     const country = code || fileCountries(path)[0] || '';
+    view.flowCountry = country;
     const pathOf = x => { const loc = view.routeFiles[x.file].loc; return loc ? loc.path : ''; };
     const flow = Camel.followRoutes(route, view.camel, file, undefined, x => Country.fileRank(pathOf(x), country, countryCodes()));
     return `<div class="rf-route" data-rf="${i}"${found.length > 1 && i !== view.rfTab ? ' hidden' : ''}><div class="rf-head">route <code>${esc(route.id || route.from)}</code> ${at(file, route.line)}${routeRepoTag({ id: route.id, from: route.from, froms: Camel.fromUris(route), file })} ${fileCountryTag(path, code)} ${found.length > 1 ? releaseTag({ release, latest }) : ''}</div>` +
