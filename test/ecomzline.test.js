@@ -1954,3 +1954,24 @@ test('Endpoint File list: the Request and Response types of each mapped method',
     ['/pay/info', 'info', ['Query'], 'Info'],
   ]);
 });
+
+test('countries in API paths: for one country only, shared, or not said by the code', () => {
+  const C = require('../public/shared/country');
+  const { codes } = C.parseCodes(C.DEFAULT);
+  assert.deepStrictEqual(codes, ['SG', 'VN', 'MY', 'ID', 'TH']);
+  assert.deepStrictEqual(C.parseCodes(' /sg/; VN hk,sg, none'), { codes: ['SG', 'VN', 'HK'], bad: ['NONE'] });
+  assert.deepStrictEqual(['/spl/sg/pay', 'https://th.example/spl/VN/pay?c=/sg/', '/sgpay/x', '/pay/{id}', '/pay?x=/sg/', ''].map(a => (C.inApi(a, codes) || {}).code), ['SG', 'VN', undefined, undefined, undefined, undefined]);
+  assert.strictEqual(C.inApi('/sg/pay', codes).name, 'Singapore');
+
+  const of = (api, path, paths) => { const c = C.ofMatch(api, path, codes, paths); return c && [c.scope, c.code, C.label(c)]; };
+  assert.deepStrictEqual(of('/spl/sg/pay', '/sg/pay'), ['only', 'SG', 'SG Singapore only']);
+  assert.deepStrictEqual(of('/spl/sg/pay', '/sg/pay', ['/sg/pay', '/vn/pay']), ['several', 'SG', 'SG Singapore + VN']);
+  assert.deepStrictEqual(of('/spl/sg/pay', '/{country_code}/pay'), ['shared', 'SG', 'SG Singapore · shared']);
+  assert.deepStrictEqual(of('/spl/sg/pay', '/{country:[a-z]+}/pay'), ['shared', 'SG', 'SG Singapore · shared']);
+  assert.deepStrictEqual(of('/spl/sg/pay', '/pay'), ['prefix', 'SG', 'SG Singapore']);
+  assert.strictEqual(of('/spl/accounts/my', '/accounts/{accountId}'), null);  // a value, not a country
+  assert.deepStrictEqual(of('/sg/my/profile', '/my/profile'), ['prefix', 'SG', 'SG Singapore']);
+  assert.deepStrictEqual(of('', '/sg/pay'), ['only', 'SG', 'SG Singapore only']);  // no API: what the path says
+  assert.deepStrictEqual(['/vn/pay', '/{countryCode}/pay', '/{id}/pay', '/pay'].map(p => (C.ofPath(p, codes) || {}).scope), ['only', 'shared', undefined, undefined]);
+  assert.deepStrictEqual(['/sg/pay', '/{country}/pay'].map(p => C.ofPath(p, [])), [null, null]);
+});

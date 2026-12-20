@@ -8,6 +8,7 @@ const Diagram = window.eComZDiagram;
 const Camel = window.eComZCamel;
 const Mappings = window.eComZMappings;
 const Family = window.eComZFamily;
+const Country = window.eComZCountry;
 const Template = window.eComZTemplate;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -451,6 +452,40 @@ for (const k of ['endpointParts', 'project', 'repo', 'location', 'branch', 'pick
 // The eComm API path picks the Endpoint method(s) to follow.
 $('api').value = store.get('api');
 $('api').addEventListener('input', () => store.set('api', $('api').value.trim()));
+
+// ---- The country of an API path (/spl/sg/payment), with the codes in Settings ----
+
+const countryCodes = () => Country.parseCodes(store.get('countries') || Country.DEFAULT).codes;
+const countryTag = (c, text = c && Country.label(c)) => (c ? `<span class="ctry ${c.scope || 'unknown'}" title="${esc(Country.meaning(c))}">${esc(text)}</span>` : '');
+// Under the API: its country. found: what the code says about it (Country.ofMatch, null: no country);
+// left out while the code is not known.
+function showApiCountry(found) {
+  const c = found === undefined ? Country.inApi($('api').value, countryCodes()) : found;
+  $('api-country').innerHTML = c ? `${countryTag(c)} ${esc(Country.meaning(c))}` : '';
+  $('api-country').hidden = !c;
+}
+// The same, from the Endpoint index: m is the mapping found.
+function showIndexCountry(m) {
+  const same = epIndexes($('conn-url').value).filter(ix => Family.sameRepo(ix, m)).flatMap(ix => ix.rows).filter(r => r.file === m.file && r.cls === m.cls && r.method === m.method);
+  showApiCountry(Country.ofMatch($('api').value, m.path, countryCodes(), same.map(r => r.path)));
+}
+$('api').addEventListener('input', () => showApiCountry());
+$('countries').placeholder = Country.DEFAULT;
+$('countries').value = store.get('countries') || Country.DEFAULT;
+function showCountries() {
+  const { codes, bad } = Country.parseCodes($('countries').value.trim() || Country.DEFAULT);
+  $('countries-note').textContent = (codes.length ? `${codes.map(c => `${c} ${Country.nameOf(c) || '(not a known country)'}`).join(', ')}. ` : 'No country is marked. ') +
+    (bad.length && codes.length ? `Left out, not two letters: ${bad.join(', ')}. ` : '') +
+    'An API path with one of these as a whole part, e.g. /sg/, is marked with the country. Separate with commas; empty: the usual list.';
+}
+showCountries();
+showApiCountry();
+$('countries').addEventListener('input', () => {
+  store.set('countries', $('countries').value.trim());
+  showCountries();
+  showApiCountry();
+  if (repoScan && epRows.length) drawEndpointTable(repoScan);
+});
 
 const parts = [
   new Part('endpoint', 'Endpoint', [{ key: 'endpoint', title: 'File', label: 'Endpoint', placeholder: 'CustomerPortfolioEndpoint' }]),
@@ -946,6 +981,7 @@ async function mapEndpoints() {
   const list = all.slice(0, MAX_LIST_FILES);
   $('ep-copy').hidden = true;
   $('ep-table').hidden = true;
+  $('ep-country').hidden = true;
   $('ep-state').textContent = 'reading…';
   $('ep-state').className = 'state';
   epRows = [];
@@ -996,20 +1032,50 @@ async function mapEndpoints() {
   ].filter(Boolean).join(' '), failed.length > 0);
 }
 
+// The Country of an Endpoint File row: 'SG', 'Shared' or ''.
+const epCountry = r => { const c = Country.ofPath(r.path, countryCodes()); return !c ? '' : c.scope === 'only' ? c.code : 'Shared'; };
+let epFilter = null;  // the Country shown, null: all
+const epShown = () => epRows.filter(r => epFilter == null || epCountry(r) === epFilter);
+$('ep-country').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b || !repoScan) return;
+  epFilter = b.dataset.country === 'all' ? null : b.dataset.country;
+  drawEndpointTable(repoScan);
+  [...$('ep-country').querySelectorAll('button')].find(x => x.getAttribute('aria-pressed') === 'true').focus();
+});
+function drawCountryFilter() {
+  const counts = new Map();
+  for (const r of epRows) counts.set(epCountry(r), (counts.get(epCountry(r)) || 0) + 1);
+  if (epFilter != null && !counts.has(epFilter)) epFilter = null;
+  const last = k => (k === '' ? 2 : k === 'Shared' ? 1 : 0);
+  const keys = [...counts.keys()].sort((a, b) => last(a) - last(b) || a.localeCompare(b));
+  const button = (key, text, title) => `<button type="button" data-country="${key == null ? 'all' : key}" aria-pressed="${epFilter === key}" title="${esc(title)}">${esc(text)}</button>`;
+  $('ep-country').innerHTML = `<span>Country:</span>${button(null, `All ${epRows.length}`, 'Every mapping')}` +
+    keys.map(k => button(k, `${k || 'None'} ${counts.get(k)}`, k === 'Shared' ? 'A country variable in the path: the same code for every country' : k ? `${Country.nameOf(k) || k} only` : 'No country in the path')).join('');
+  $('ep-country').hidden = !keys.some(Boolean);
+}
+
 function drawEndpointTable(scan) {
+  drawCountryFilter();
+  // The paths of each method: one with paths for several countries is not for one country only.
+  const codes = countryCodes();
+  const methodKey = r => `${r.file} ${r.cls}.${r.method}`;
+  const pathsOf = new Map();
+  for (const r of epRows) pathsOf.set(methodKey(r), [...(pathsOf.get(methodKey(r)) || []), r.path]);
   const notSaved = noValue('Not in the saved list of this base repository: scan it once more');
   const cloud = Loc.isCloud(scan.cfg);
-  $('ep-table').querySelector('tbody').innerHTML = epRows.map((r, i) => `
+  $('ep-table').querySelector('tbody').innerHTML = epRows.map((r, i) => (epFilter != null && epCountry(r) !== epFilter ? '' : `
     <tr${r.overridden ? ' class="overridden"' : ''}>
       <td>${esc(r.methods) || '<span class="none">—</span>'}</td>
       <td><code>${esc(r.path) || '—'}</code>${r.via ? ` <span class="rf-tag" title="${r.via.includes('constant') ? 'The path uses constants, looked up in the repository. ' : ''}${r.via.includes('inherited') ? 'The mapping is on an interface or parent class.' : ''}">${esc(r.via)}</span>` : ''}</td>
+      <td>${countryTag(Country.ofMatch('', r.path, codes, pathsOf.get(methodKey(r))), epCountry(r)) || noValue('No country in the path')}</td>
       <td title="${esc(`${r.cls}.${r.method}(${r.types ? requestOf(r) : ''})`)}"><b>${esc(r.method)}</b>${levelTag(scan, r)}</td>
       <td>${!r.types ? notSaved : r.types.length ? `<code>${esc(requestOf(r))}</code>` : noValue('No parameters')}</td>
       <td>${!r.types ? notSaved : r.returns ? `<code>${esc(r.returns)}</code>` : noValue('No return type found')}</td>
       <td><a href="${esc(r.browse)}${cloud ? '#lines-' : '#'}${r.line}" target="_blank" rel="noopener" title="${esc(plainPath(r.file))}">${esc(r.file.split('/').pop())}:${r.line}</a></td>
       <td><code class="file-path">${esc(plainPath(r.file).split('/').slice(0, -1).join('/')) || '/'}</code></td>
       <td><button type="button" class="ep-trace" data-row="${i}" title="Fill in the eComm tab with this Endpoint and path">Trace</button></td>
-    </tr>`).join('');
+    </tr>`)).join('');
   $('ep-table').hidden = !epRows.length;
   $('ep-copy').hidden = !epRows.length;
 }
@@ -1374,6 +1440,7 @@ $('ep-table').addEventListener('click', e => {
   if (!b || !repoScan) return;
   const r = epRows[Number(b.dataset.row)];
   $('api').value = r.path;
+  showApiCountry();
   store.set('api', r.path);
   const w = Family.locate(r.file, repoScan);
   fillEndpointBox(w.project, w.repo, w.path, repoScan);
@@ -1383,11 +1450,11 @@ $('ep-table').addEventListener('click', e => {
 });
 
 $('ep-copy').addEventListener('click', async () => {
-  const text = [['HTTP', 'API path', 'Endpoint', 'Request', 'Response', 'File', 'Line', 'File path', 'Class', 'Found by', 'Repository'], ...epRows.map(r => [r.methods, r.path, r.method, r.types ? requestOf(r) : '', r.returns || '', r.file.split('/').pop(), r.line, plainPath(r.file).split('/').slice(0, -1).join('/'), r.cls, r.via, levelText(repoScan, r)])]
+  const text = [['HTTP', 'API path', 'Country', 'Endpoint', 'Request', 'Response', 'File', 'Line', 'File path', 'Class', 'Found by', 'Repository'], ...epShown().map(r => [r.methods, r.path, epCountry(r), r.method, r.types ? requestOf(r) : '', r.returns || '', r.file.split('/').pop(), r.line, plainPath(r.file).split('/').slice(0, -1).join('/'), r.cls, r.via, levelText(repoScan, r)])]
     .map(cols => cols.join('\t')).join('\n');
   try {
     await navigator.clipboard.writeText(text);
-    setRepoStatus(`${epRows.length} mappings copied (tab-separated, pastes into Excel).`);
+    setRepoStatus(`${epShown().length} mapping${epShown().length === 1 ? '' : 's'} copied (tab-separated, pastes into Excel).`);
   } catch {
     setRepoStatus('Clipboard not available in this browser.', true);
   }
@@ -2437,6 +2504,7 @@ function findEndpoint(auto = false) {
   if (files.length === 1) {
     const m = best[0];
     fillEndpointBox(m.project, m.repo, m.file, m.top);
+    showIndexCountry(m);
     const verbs = [...new Set(best.map(x => x.methods).filter(Boolean))].join(', ');
     const methods = [...new Set(best.map(x => `${x.cls}.${x.method}()`))].map(esc).join(', ');
     const routes = applyRoutes(best.map(x => x.method), m.project, m.repo, !auto) + applyApiFiles(best.map(x => x.method), m);
@@ -2459,6 +2527,7 @@ $('find-ep-result').addEventListener('click', e => {
   if (!b) return;
   const m = findMatches[Number(b.dataset.i)];
   fillEndpointBox(m.project, m.repo, m.file, m.top);
+  showIndexCountry(m);
   const routes = applyRoutes([m.method], m.project, m.repo) + applyApiFiles([m.method], m);
   showFindResult(`Using <b>${esc(m.cls)}.${esc(m.method)}()</b> in <code>${esc(m.project)}/${esc(m.repo)}/${esc(m.file)}</code>. The Endpoint box is filled in; Pull from Bitbucket when ready.${routes}`);
   $('files-section').open = true;
@@ -2691,7 +2760,13 @@ function render(results, apiPath, handlers = {}) {
     routeLines.push(...hit.map((n, k) => ({ n, file: multi ? i : undefined, text: lines.slice(n - 1, Math.min(n + 3, hit[k + 1] ? hit[k + 1] - 1 : n + 3)).join('\n') })));
   }
   const route = routeOk.length && !byName ? routeHits[routeOk[0].i] : null;  // for the notes
-  const graph = Diagram.flowGraph({ rows: flows.rows, apiPath, routeLines });
+  // The country of each path, also looking at the other paths of the same Endpoint method.
+  const codes = countryCodes();
+  const everyPath = src('endpoint') != null ? Java.traceFlows({ endpoint: src('endpoint'), endpointRows: endpointRowsOf(files.endpoint) }).rows : [];
+  const countryOf = (r, path) => Country.ofMatch(apiPath, path, codes, everyPath.filter(x => r.endpoint && x.endpoint.declLine === r.endpoint.declLine).flatMap(x => x.paths));
+  const apiCountry = flows.rows.length && apiPath ? countryOf(flows.rows[0], flows.rows[0].paths[0]) : undefined;
+  showApiCountry(apiCountry);
+  const graph = Diagram.flowGraph({ rows: flows.rows, apiPath, routeLines, country: apiCountry ? Country.label(apiCountry) : '' });
   view = { files, routeFiles, routeHits, routeTab: 0, flows, byName, graph, apiPath, selected: 0, panes: {}, whole: {} };
   // The repository traced and its bases. What the first defines comes first, so it is found before a base's.
   const traced = [files.endpoint, ...routeFiles].find(f => f && f.loc);
@@ -2745,7 +2820,7 @@ function render(results, apiPath, handlers = {}) {
   $('flow').querySelector('tbody').innerHTML = flows.rows.map((r, i) => `
     <tr data-row="${i}" tabindex="0">
       <td>${esc(r.methods.join(', ')) || none}</td>
-      <td>${r.paths.map(p => `<code>${esc(p)}</code>`).join('<br>') || none}</td>
+      <td>${r.paths.map(p => `<code>${esc(p)}</code> ${countryTag(countryOf(r, p))}`).join('<br>') || none}</td>
       <td>${match(r)}</td>
       <td>${r.endpoint ? `${esc(r.endpoint.name)}()` : none}</td>
       <td>${src('route') != null ? (r.routes && r.routes.length ? r.routes.map(routeCell).join('<br>') : none) : notPulled}</td>

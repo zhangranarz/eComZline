@@ -33,8 +33,9 @@
 
   // rows: traceFlows rows; routeLines: [{ n, text }] (a matching route line and the lines after it), used for rows without
   // routes of their own (row.routes: [{ id, start, uri }] from findRouteSections).
+  // country: the API's country, a text under the API in the Request box.
   // Returns { nodes, edges }; every node and edge knows the rows it belongs to.
-  function flowGraph({ rows, apiPath = '', routeLines = [] }) {
+  function flowGraph({ rows, apiPath = '', routeLines = [], country = '' }) {
     const nodes = new Map();
     const edges = new Map();
     const addNode = (id, layer, label, sub, row, ref) => {
@@ -52,7 +53,7 @@
     const verbs = [...new Set(rows.flatMap(r => r.methods))].filter(v => v !== 'ANY').join(' ');
 
     rows.forEach((r, i) => {
-      addNode('start', 'start', apiPath || 'All Endpoint mappings', verbs, i);
+      addNode('start', 'start', apiPath || 'All Endpoint mappings', [verbs, country].filter(Boolean).join(' · '), i);
       const ep = `endpoint:${r.endpoint.declLine}`;
       addNode(ep, 'endpoint', `${r.endpoint.name}()`, `${r.methods.join(' ')} ${r.paths.join(' ')}`.trim(), i,
         { pane: 'endpoint', line: r.endpoint.declLine });

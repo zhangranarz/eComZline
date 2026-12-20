@@ -32,6 +32,7 @@
             <input id="api" name="api" placeholder="/spl-banking/enq/customer/portfolio/12345" autocomplete="off">
             <button id="find-ep" type="button" title="Find the Endpoint file for this API in the Endpoint index (made by the Repository tab)">Find Endpoint</button>
           </div>
+          <div id="api-country" class="api-country" role="status" hidden></div>
           <div id="find-ep-result" class="find-result" hidden></div>
         </div>
         <!-- One collapsible section holding the Endpoint, Route, APIController and Command boxes (from #part-template) -->
@@ -189,9 +190,10 @@
             </span>
           </div>
           <p id="ep-note" class="note" hidden></p>
+          <div id="ep-country" class="country-filter" role="group" aria-label="Show the mappings of a country" hidden></div>
           <div class="table-wrap">
             <table id="ep-table" hidden>
-              <thead><tr><th>HTTP</th><th>API path</th><th>Endpoint</th><th>Request</th><th>Response</th><th>File</th><th>File path</th><th></th></tr></thead>
+              <thead><tr><th>HTTP</th><th>API path</th><th>Country</th><th>Endpoint</th><th>Request</th><th>Response</th><th>File</th><th>File path</th><th></th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
@@ -362,6 +364,14 @@
           <span id="conn-status" role="status"></span>
         </div>
       </form>
+      <div class="card">
+        <div class="card-title">Countries</div>
+        <label>
+          <span>Country codes in API paths</span>
+          <input id="countries" autocomplete="off" aria-describedby="countries-note">
+        </label>
+        <p id="countries-note" class="note"></p>
+      </div>
     </section>
   </main>
 
@@ -426,6 +436,7 @@
   </template>
 
   <script src="shared/location.js"></script>
+  <script src="shared/country.js"></script>
   <script src="shared/family.js"></script>
   <script src="shared/template.js"></script>
   <script src="shared/excel.js"></script>
