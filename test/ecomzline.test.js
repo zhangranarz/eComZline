@@ -1958,8 +1958,9 @@ test('Endpoint File list: the Request and Response types of each mapped method',
 test('countries in API paths: for one country only, shared, or not said by the code', () => {
   const C = require('../public/shared/country');
   const { codes } = C.parseCodes(C.DEFAULT);
-  assert.deepStrictEqual(codes, ['SG', 'VN', 'MY', 'ID', 'TH']);
-  assert.deepStrictEqual(C.parseCodes(' /sg/; VN hk,sg, none'), { codes: ['SG', 'VN', 'HK'], bad: ['NONE'] });
+  assert.deepStrictEqual([...codes], [['SG', 'Singapore'], ['VN', 'Vietnam'], ['MY', 'Malaysia'], ['ID', 'Indonesia'], ['TH', 'Thailand']]);
+  assert.deepStrictEqual(C.parseCodes(' /sg/; VN hk,sg, none'), { codes: new Map([['SG', 'Singapore'], ['VN', 'Vietnam'], ['HK', C.nameOf('HK')]]), bad: ['none'] });
+  assert.deepStrictEqual(C.parseCodes('sg = Singapore,hk=Hong Kong, abc=X, th='), { codes: new Map([['SG', 'Singapore'], ['HK', 'Hong Kong'], ['TH', 'Thailand']]), bad: ['abc'] });
   assert.deepStrictEqual(['/spl/sg/pay', 'https://th.example/spl/VN/pay?c=/sg/', '/sgpay/x', '/pay/{id}', '/pay?x=/sg/', ''].map(a => (C.inApi(a, codes) || {}).code), ['SG', 'VN', undefined, undefined, undefined, undefined]);
   assert.strictEqual(C.inApi('/sg/pay', codes).name, 'Singapore');
 
@@ -1973,5 +1974,5 @@ test('countries in API paths: for one country only, shared, or not said by the c
   assert.deepStrictEqual(of('/sg/my/profile', '/my/profile'), ['prefix', 'SG', 'SG Singapore']);
   assert.deepStrictEqual(of('', '/sg/pay'), ['only', 'SG', 'SG Singapore only']);  // no API: what the path says
   assert.deepStrictEqual(['/vn/pay', '/{countryCode}/pay', '/{id}/pay', '/pay'].map(p => (C.ofPath(p, codes) || {}).scope), ['only', 'shared', undefined, undefined]);
-  assert.deepStrictEqual(['/sg/pay', '/{country}/pay'].map(p => C.ofPath(p, [])), [null, null]);
+  assert.deepStrictEqual(['/sg/pay', '/{country}/pay'].map(p => C.ofPath(p, new Map())), [null, null]);
 });

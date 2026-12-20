@@ -4,7 +4,7 @@
 (function () {
   'use strict';
 
-  const DEFAULT = 'sg, vn, my, id, th';
+  const DEFAULT = 'sg=Singapore, vn=Vietnam, my=Malaysia, id=Indonesia, th=Thailand';
   const names = typeof Intl === 'object' && Intl.DisplayNames ? new Intl.DisplayNames(['en'], { type: 'region' }) : null;
 
   // 'SG' -> 'Singapore'; '' for a code that is no country.
@@ -12,27 +12,36 @@
     try { const n = names.of(code); return n && n !== code ? n : ''; } catch { return ''; }
   }
 
-  // A list typed by the user, "sg, vn": { codes: ['SG', 'VN'], bad: [what is not two letters] }.
+  // A list typed by the user, "sg=Singapore, vn=Vietnam" or just "sg, vn" (the usual name is used):
+  // { codes: Map of 'SG' -> 'Singapore', bad: [what has no two-letter code] }.
   function parseCodes(text) {
-    const all = [...new Set(String(text || '').split(/[\s,;]+/).map(x => x.replace(/^\/+|\/+$/g, '').toUpperCase()).filter(Boolean))];
-    return { codes: all.filter(x => /^[A-Z]{2}$/.test(x)), bad: all.filter(x => !/^[A-Z]{2}$/.test(x)) };
+    const codes = new Map(), bad = [];
+    for (const entry of String(text || '').split(/[,;\n]+/).map(x => x.trim()).filter(Boolean)) {
+      const named = /^([^=]*)=(.*)$/.exec(entry);
+      for (const [raw, name] of named ? [[named[1], named[2].trim()]] : entry.split(/\s+/).map(x => [x, ''])) {
+        const code = raw.trim().replace(/^\/+|\/+$/g, '').toUpperCase();
+        if (/^[A-Z]{2}$/.test(code)) codes.set(code, name || nameOf(code));
+        else bad.push(raw.trim() || entry);
+      }
+    }
+    return { codes, bad };
   }
 
   const segments = path => String(path || '').trim().replace(/^https?:\/\/[^/?#]*/i, '').split(/[?#]/)[0].split('/').filter(Boolean);
   const variable = seg => (/^\{\s*([^:}]+?)\s*(?::.*)?\}$/.exec(seg) || [])[1] || '';
   const countryVariable = name => /country|ctry|region|market|nation/i.test(name) || /^cc$/i.test(name);
-  const codeOf = (seg, codes) => (codes.includes(seg.toUpperCase()) ? seg.toUpperCase() : '');
+  const codeOf = (seg, codes) => (codes.has(seg.toUpperCase()) ? seg.toUpperCase() : '');
 
   // The country in an API path as typed: { code, name } or null.
   function inApi(api, codes) {
     const code = segments(api).map(s => codeOf(s, codes)).find(Boolean);
-    return code ? { code, name: nameOf(code) } : null;
+    return code ? { code, name: codes.get(code) } : null;
   }
 
   // A path in the code: { scope: 'only', code, name } with a fixed country, { scope: 'shared', variable } with a
   // country variable, or null.
   function ofPath(path, codes) {
-    if (!codes.length) return null;  // turned off
+    if (!codes.size) return null;  // turned off
     const fixed = inApi(path, codes);
     if (fixed) return { scope: 'only', ...fixed };
     const v = segments(path).map(variable).find(countryVariable);
@@ -56,7 +65,7 @@
       const code = codeOf(seg, codes);
       if (!code) return;
       const at = p[i - (a.length - p.length)];
-      const c = { code, name: nameOf(code) };
+      const c = { code, name: codes.get(code) };
       if (at == null) found.push({ scope: 'prefix', ...c });
       else if (!variable(at)) found.push({ scope: 'only', ...c });
       else if (!/id$/i.test(variable(at))) found.push({ scope: 'shared', ...c, variable: variable(at) });  // {accountId}: a value that looks like a country

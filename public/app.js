@@ -474,9 +474,9 @@ $('countries').placeholder = Country.DEFAULT;
 $('countries').value = store.get('countries') || Country.DEFAULT;
 function showCountries() {
   const { codes, bad } = Country.parseCodes($('countries').value.trim() || Country.DEFAULT);
-  $('countries-note').textContent = (codes.length ? `${codes.map(c => `${c} ${Country.nameOf(c) || '(not a known country)'}`).join(', ')}. ` : 'No country is marked. ') +
-    (bad.length && codes.length ? `Left out, not two letters: ${bad.join(', ')}. ` : '') +
-    'An API path with one of these as a whole part, e.g. /sg/, is marked with the country. Separate with commas; empty: the usual list.';
+  $('countries-note').textContent = (codes.size ? `${[...codes].map(([c, name]) => `${c} ${name || '(no name)'}`).join(', ')}. ` : 'No country is marked. ') +
+    (bad.length && codes.size ? `Left out, no two-letter code: ${bad.join(', ')}. ` : '') +
+    'An API path with one of these as a whole part, e.g. /sg/, is marked with the country. Write sg=Singapore, or just sg; separate with commas; empty: the usual list.';
 }
 showCountries();
 showApiCountry();
@@ -1051,7 +1051,7 @@ function drawCountryFilter() {
   const keys = [...counts.keys()].sort((a, b) => last(a) - last(b) || a.localeCompare(b));
   const button = (key, text, title) => `<button type="button" data-country="${key == null ? 'all' : key}" aria-pressed="${epFilter === key}" title="${esc(title)}">${esc(text)}</button>`;
   $('ep-country').innerHTML = `<span>Country:</span>${button(null, `All ${epRows.length}`, 'Every mapping')}` +
-    keys.map(k => button(k, `${k || 'None'} ${counts.get(k)}`, k === 'Shared' ? 'A country variable in the path: the same code for every country' : k ? `${Country.nameOf(k) || k} only` : 'No country in the path')).join('');
+    keys.map(k => button(k, `${k || 'None'} ${counts.get(k)}`, k === 'Shared' ? 'A country variable in the path: the same code for every country' : k ? `Paths with /${k.toLowerCase()}/ (${countryCodes().get(k) || k})` : 'No country in the path')).join('');
   $('ep-country').hidden = !keys.some(Boolean);
 }
 
