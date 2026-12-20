@@ -1253,10 +1253,12 @@ function saveEpIndex(scan, folder, rows) {
 
 // The Routes list, saved the same way: Find Endpoint uses it to fill the Route box.
 const rmIndexKey = (baseUrl, project, repo) => 'rm' + epIndexKey(baseUrl, project, repo).slice(2);
-function saveRmIndex(scan, folder, rows) {
+// values: those the files give their exchange properties (Camel.fileValues, with .file), see propertyValuesFor.
+function saveRmIndex(scan, folder, rows, values) {
   const data = {
     project: scan.project, repo: scan.repo, scanned: scan.folder, folder, at: Date.now(),
-    rows: rows.map(({ id, from, froms, calls, beans, templates, line, file }) => ({ id, from, froms, calls, beans, templates, line, file })),
+    rows: rows.map(({ id, from, froms, calls, fixed, beans, templates, line, file }) => ({ id, from, froms, calls, ...(fixed && fixed.length ? { fixed } : {}), beans, templates, line, file })),
+    values,
   };
   return saveIndex(rmIndexKey(scan.cfg.baseUrl, scan.project, scan.repo), data);
 }
@@ -1567,6 +1569,7 @@ async function mapRoutes() {
   const failed = [];
   let noRoute = 0;
   let filesRead = 0;
+  const values = [];
   const stopped = await readList('rm', list, () => run === rmRun, failed, async file => {
     const res = await readScanned(scan, file, conn);
     if (run !== rmRun) return;
@@ -1574,7 +1577,8 @@ async function mapRoutes() {
     filesRead++;
     const routes = Camel.parseRoutes(res.content);
     if (!routes.length) noRoute++;
-    for (const r of routes) rmRows.push({ id: r.id, from: r.from, froms: Camel.fromUris(r), calls: Camel.routeCalls(r), beans: Camel.routeBeans(r), templates: Camel.routeTemplates(r), line: r.line, file, browse: res.loc.browseUrl });
+    for (const r of routes) rmRows.push({ id: r.id, from: r.from, froms: Camel.fromUris(r), calls: Camel.routeCalls(r), fixed: Camel.propertyCalls(r), beans: Camel.routeBeans(r), templates: Camel.routeTemplates(r), line: r.line, file, browse: res.loc.browseUrl });
+    values.push(...Camel.fileValues(res.content).map(v => ({ ...v, file })));
     for (const b of Camel.beanDefs(res.content)) bmRows.push({ ...b, file, browse: res.loc.browseUrl });
   });
   if (run !== rmRun) return;
@@ -1604,7 +1608,7 @@ async function mapRoutes() {
   const dups = new Set(rmRows.flatMap(r => r.dups)).size;
   $('rm-state').textContent = `${ownRoutes.length} route${ownRoutes.length === 1 ? '' : 's'} in ${files} file${files === 1 ? '' : 's'}${baseCount(scan, rmRows)}`;
   $('rm-state').className = 'state' + (rmRows.length ? ' ok' : '');
-  const saved = saveRmIndex(scan, folder, ownRoutes);
+  const saved = saveRmIndex(scan, folder, ownRoutes, values);
   note([
     baseMissing(scan, baseIndexes),
     saved && beansSaved ? 'Saved as the Routes index: Find Endpoint in the eComm tab fills the Route box from it.' : listNote.unsaved(false),
@@ -2204,14 +2208,34 @@ function setXmlRows(box, key, files) {
   rows.forEach((f, i) => setFileRow(box, f, files[i], '.xml'));
 }
 
+// The fixed values that route files give an exchange property, for a <toD uri="direct:${exchangeProperty[X]}"/> whose own
+// file has none: those in the pulled files (pulled: [{ name, value, lines, file, project, repo }]) and the Routes indexes of the
+// family. As for route files, those of the country's files and the regional ones; for other countries only without any of these.
+// { calls: [{ value, places: [{ file, lines, project, repo }] }], wide: true, left: number of values for other countries only,
+// foreign: calls are of other countries, noValues: an index was made before values were recorded, noIndex: there is none }.
+function propertyValuesFor(name, country, family, pulled) {
+  const ixs = family.flatMap(r => rmIndexes($('conn-url').value).filter(x => Family.sameRepo(x, r)));
+  const uid = r => `${Family.nameOf(r)}/${r.file}`;
+  const have = new Set(pulled.map(uid));
+  const all = [...pulled, ...ixs.flatMap(ix => (ix.values || []).map(v => ({ ...v, project: ix.project, repo: ix.repo }))).filter(v => !have.has(uid(v)))].filter(v => v.name === name);
+  const { use, left, others } = Country.pickFiles(all, v => v.file, country, countryCodes());
+  const calls = [];
+  for (const { value, lines, file, project, repo } of use) {
+    let c = calls.find(x => x.value === value);
+    if (!c) calls.push(c = { value, places: [] });
+    c.places.push({ file, lines, project, repo });
+  }
+  return { calls, wide: true, left: new Set(left.map(v => v.value).filter(v => !calls.some(c => c.value === v))).size, foreign: others, noValues: ixs.some(ix => !ix.values), noIndex: !ixs.length };
+}
+
 // The route files the found routes lead to: their direct:/seda:/vm: calls followed through the
 // Routes index of that repository, then those of its bases (by <from uri>, else route id, as the Route flow
 // does), and on from the routes reached. Files already pulled or among the Endpoint Files are left out.
 // Returns { files: [{ file, ids, project, repo }], missing: [names], old: true when the index has no calls yet,
-// noIndex: the repositories of the family without a Routes index }.
+// noIndex: the repositories of the family without a Routes index, noValues: as in propertyValuesFor }.
 // have: [{ file, project, repo }], those files. pulledRows: routes of files already pulled ({ id, from,
-// calls, line, file, project, repo }), looked up first in their repository.
-function referenceFilesFor(startRoutes, project, repo, have, pulledRows = []) {
+// calls, line, file, project, repo }), looked up first in their repository; pulledValues: see propertyValuesFor.
+function referenceFilesFor(startRoutes, project, repo, have, pulledRows = [], pulledValues = []) {
   const family = familyFor({ project, repo });
   const ofFamily = indexes => family.flatMap(r => indexes.filter(x => Family.sameRepo(x, r)));
   const ixs = ofFamily(rmIndexes($('conn-url').value));
@@ -2237,14 +2261,26 @@ function referenceFilesFor(startRoutes, project, repo, have, pulledRows = []) {
   const reached = [];
   const visited = [];
   const missing = [];
+  let noValues = false;
   while (queue.length && seen.size < 1000) {
     const { r, country } = queue.shift();
     const key = `${country} ${uid(r)}:${r.line}`;
     if (seen.has(key)) continue;
     seen.add(key);
     visited.push({ r, country });
-    for (const name of r.calls || []) {
-      const t = best(byFrom.get(name), country, r) || best(byId.get(name), country, r);
+    // A name with a property in it: the routes that the values from the other files lead to.
+    const calls = (r.calls || []).flatMap(name => {
+      const property = Camel.propertyIn(name);
+      if (!property) return [name];
+      const found = propertyValuesFor(property, country, family, pulledValues);
+      if (found.noValues) noValues = true;
+      if (!found.calls.length) return [name];
+      return found.calls.map(c => Camel.withValue(name, c.value)).map(n => Camel.internalName(n) || (/^[a-z-]+:/i.test(n) ? '' : n)).filter(Boolean);
+    });
+    const fixed = r.fixed || [];
+    const here = (map, name) => (fixed.includes(name) || !(r.calls || []).includes(name) ? (map.get(name) || []).find(x => uid(x) === uid(r)) : null);
+    for (const name of new Set(calls)) {
+      const t = here(byFrom, name) || here(byId, name) || best(byFrom.get(name), country, r) || best(byId.get(name), country, r);
       if (!t) { if (!missing.includes(name)) missing.push(name); continue; }
       reached.push(t);
       queue.push({ r: t, country });
@@ -2268,7 +2304,7 @@ function referenceFilesFor(startRoutes, project, repo, have, pulledRows = []) {
     }
   }
   for (const t of reached) rows.push({ ...t, what: t.id || t.from });
-  return { files: filesOf(rows.filter(r => !skip.has(uid(r)))), missing, old, noIndex: family.filter(r => !ixs.some(x => Family.sameRepo(x, r))) };
+  return { files: filesOf(rows.filter(r => !skip.has(uid(r)))), missing, old, noValues, noIndex: family.filter(r => !ixs.some(x => Family.sameRepo(x, r))) };
 }
 
 // Adds Reference File rows for files not in the Route box yet (empty rows are used first).
@@ -2290,6 +2326,9 @@ function addReferenceRows(files) {
   rememberFilled(box, added);
 }
 
+// The property values in pulled route files, for propertyValuesFor.
+const pulledValuesOf = files => files.filter(f => f.content != null && f.loc).flatMap(f => Camel.fileValues(f.content).map(v => ({ ...v, file: f.loc.path, project: f.loc.project, repo: f.loc.repo })));
+
 // During Pull: the route files the pulled Endpoint Files' routes call (for the API's Endpoint
 // methods), added as Reference Files and pulled into `results`. Returns { html, bad } or null.
 async function addCalledRouteFiles(results, apiPath, conn) {
@@ -2298,12 +2337,12 @@ async function addCalledRouteFiles(results, apiPath, conn) {
   if (!pulled.some(r => r.key === 'route') || !endpoint) return null;
   const names = [...new Set(Java.traceFlows({ endpoint: endpoint.content, endpointRows: endpointRowsOf(endpoint), apiPath }).rows.map(r => r.endpoint.name))];
   if (!names.length) return null;
-  const rows = pulled.flatMap(f => Camel.parseRoutes(f.content).map(rt => ({ id: rt.id, from: rt.from, froms: Camel.fromUris(rt), calls: Camel.routeCalls(rt), beans: Camel.routeBeans(rt), line: rt.line, file: f.loc.path, project: f.loc.project, repo: f.loc.repo, key: f.key })));
+  const rows = pulled.flatMap(f => Camel.parseRoutes(f.content).map(rt => ({ id: rt.id, from: rt.from, froms: Camel.fromUris(rt), calls: Camel.routeCalls(rt), fixed: Camel.propertyCalls(rt), beans: Camel.routeBeans(rt), line: rt.line, file: f.loc.path, project: f.loc.project, repo: f.loc.repo, key: f.key })));
   const isFor = Java.routeUriTest(names);
   const start = Country.pickFiles(rows.filter(r => r.key === 'route' && Camel.fromUris(r).some(isFor)), r => r.file, apiCode(apiPath), countryCodes()).use;
   if (!start.length) return null;
   const { project, repo, ref } = pulled.find(r => r.key === 'route').loc;
-  const refs = referenceFilesFor(start, project, repo, pulled.map(f => ({ file: f.loc.path, project: f.loc.project, repo: f.loc.repo })), rows);
+  const refs = referenceFilesFor(start, project, repo, pulled.map(f => ({ file: f.loc.path, project: f.loc.project, repo: f.loc.repo })), rows, pulledValuesOf(pulled));
   // Those for other countries with a route for the same method, from the Routes index.
   const same = routeFilesFor(names, project, repo);
   const here = familyFor({ project, repo });
@@ -2313,7 +2352,8 @@ async function addCalledRouteFiles(results, apiPath, conn) {
   if (!refs.files.length && !others.length) {
     if (!refs.missing.length) return null;
     const hint = refs.noIndex.length ? ` Scan ${refs.noIndex.map(r => esc(Family.nameOf(r))).join(' and ')} in the <a href="#" data-tab="repo">Repository</a> tab (Routes) to find them.`
-      : refs.old ? ' Click Map routes in the <a href="#" data-tab="repo">Repository</a> tab again (this Routes index has no route calls and beans yet).' : '';
+      : refs.old ? ' Click Map routes in the <a href="#" data-tab="repo">Repository</a> tab again (this Routes index has no route calls and beans yet).'
+      : refs.noValues ? ' Click Map routes in the <a href="#" data-tab="repo">Repository</a> tab again (this Routes index has no property values yet).' : '';
     return { html: `Reference:${missing}${hint}`, bad: true };
   }
   const all = [...refs.files, ...others];
@@ -2563,7 +2603,7 @@ function applyRoutes(methodNames, project, repo, replace = true) {
       ? `Reference: ${refs.files.length} Reference File${refs.files.length === 1 ? '' : 's'} filled in, the route files these routes call and the files defining the beans they use: ${fileList(refs.files)}.`
       : `Reference: these routes call no route, and use no bean, defined in another file${r.left.length ? '' : '; the Reference Files are cleared'}.`;
   const leftLine = r.left.length ? ` For ${apiCode($('api').value) ? 'other countries' : 'a country'}, also as Reference File${r.left.length === 1 ? '' : 's'}: ${fileList(r.left)}.` : '';
-  const missing = refs.missing.length ? ` Not in the Routes index: ${refs.missing.map(n => `<code>${esc(n)}</code>`).join(', ')}.` : '';
+  const missing = refs.missing.length ? ` Not in the Routes index: ${refs.missing.map(n => `<code>${esc(n)}</code>`).join(', ')}.${refs.noValues ? ' Click Map routes in the <a href="#" data-tab="repo">Repository</a> tab again: this Routes index has no property values yet.' : ''}` : '';
   return `<div class="find-route">Route: ${r.files.length} Endpoint File${r.files.length === 1 ? '' : 's'} filled in the Route box (${esc(r.project)}/${esc(r.repo)}): ${fileList(r.files)}.` +
     `${r.others ? ` <b>${esc(othersOnlyText(apiCode($('api').value)))}</b>` : ''}${r.elsewhere ? ` ${r.elsewhere} more route${r.elsewhere === 1 ? ' is' : 's are'} in other repositories.` : ''}</div>` +
     `<div class="find-route">${refLine}${leftLine}${missing}</div>`;
@@ -2941,6 +2981,7 @@ function render(results, apiPath, handlers = {}) {
   view.camel = inOrder.flatMap(({ f, i }) => Camel.parseRoutes(f.content).map(route => ({ route, file: i, ref: f.key === 'routeRef' })));
   // Spring <bean id class> definitions in any Route or Reference File: bean names -> classes, whose
   // Java files (Processors) are pulled when the selected row's Route flow uses them.
+  view.values = pulledValuesOf(allOk.map(x => x.f));
   view.beans = new Map();
   // Definitions of other profiles with another class are kept as alts.
   for (const b of Camel.resolveBeans(inOrder.flatMap(({ f, i }) => Camel.beanDefs(f.content).map(d => ({ ...d, file: i }))))) {
@@ -3377,10 +3418,23 @@ function drawRouteFlow() {
     const p = s.property;
     const name = `<code>${esc(p.name)}</code>`;
     const other = p.others.length ? ` <span class="rf-note">${p.calls.length ? 'also ' : ''}set when the application runs: ${p.others.map(o => `${esc(o.text) || '(empty)'} ${at(s.file, o.line)}`).join(', ')}</span>` : '';
-    if (!p.calls.length) return ` <span class="rf-note bad">no &lt;setProperty name="${esc(p.name)}"&gt; with a fixed value in this file</span>${other}`;
-    return `${other}<ul class="rf-values">${p.calls.map(c => {
+    if (!p.calls.length) {
+      const hint = p.noIndex ? '; scan the repository in the Repository tab (Routes) to search its other files' : p.noValues ? '; click Map routes in the Repository tab again to search its other files' : ', nor in those of the Routes list';
+      return ` <span class="rf-note bad">no &lt;setProperty name="${esc(p.name)}"&gt; with a fixed value in this file${hint}</span>${other}`;
+    }
+    // From other files: a link to the pulled one, else to Bitbucket.
+    const wide = p.wide ? ` <span class="rf-note">not given a fixed value in this file; ${p.calls.length === 1 ? 'this value is' : `these ${p.calls.length} values are`} from other route files of the repository${p.foreign ? ', all for other countries' : ''}${p.left ? ` (${p.left} more for other countries only)` : ''}</span>` : '';
+    const placeHtml = x => {
+      const k = view.routeFiles.findIndex(f => f.loc && f.loc.path === x.file && Family.sameRepo(f.loc, x));
+      if (k >= 0) return x.lines.map(l => at(k, l)).join(', ');
+      const conn = connection();
+      let url = '';
+      try { url = Loc.resolveLocation(x.file, { ...conn, project: x.project, repo: x.repo }).browseUrl; } catch { /* no link */ }
+      return x.lines.map(l => `<a href="${esc(url)}${Loc.isCloud(conn) ? '#lines-' : '#'}${l}" target="_blank" rel="noopener" title="${esc(x.file)} (in Bitbucket)">${esc(x.file.split('/').pop())}:${l}</a>`).join(', ') + ` ${fileCountryTag(x.file, view.code)}`;
+    };
+    return `${other}${wide}<ul class="rf-values">${p.calls.map(c => {
       const { note, sub } = callHtml({ ...c, file: s.file, line: s.line });
-      return `<li>${name} = <code>${esc(c.value)}</code> <span class="rf-note">set at</span> ${c.lines.map(l => at(s.file, l)).join(', ')}${note}${sub}</li>`;
+      return `<li>${name} = <code>${esc(c.value)}</code> <span class="rf-note">set at</span> ${c.places ? c.places.map(placeHtml).join(', ') : c.lines.map(l => at(s.file, l)).join(', ')}${note}${sub}</li>`;
     }).join('')}</ul>`;
   };
   const code = view.code;
@@ -3396,7 +3450,7 @@ function drawRouteFlow() {
     const country = code || fileCountries(path)[0] || '';
     view.flowCountry = country;
     const pathOf = x => { const loc = view.routeFiles[x.file].loc; return loc ? loc.path : ''; };
-    const flow = Camel.followRoutes(route, view.camel, file, undefined, x => Country.fileRank(pathOf(x), country, countryCodes()));
+    const flow = Camel.followRoutes(route, view.camel, file, undefined, x => Country.fileRank(pathOf(x), country, countryCodes()), name => propertyValuesFor(name, country, view.family, view.values));
     return `<div class="rf-route" data-rf="${i}"${found.length > 1 && i !== view.rfTab ? ' hidden' : ''}><div class="rf-head">route <code>${esc(route.id || route.from)}</code> ${at(file, route.line)}${routeRepoTag({ id: route.id, from: route.from, froms: Camel.fromUris(route), file })} ${fileCountryTag(path, code)} ${found.length > 1 ? releaseTag({ release, latest }) : ''}</div>` +
       `<ol>${(route.froms.length ? route.froms : [{ uri: route.from, line: route.fromLine }]).map(f => `<li><span class="rf-kind">from</span> <code>${esc(f.uri)}</code> ${at(file, f.line)}</li>`).join('')}${flow.steps.map(stepHtml).join('')}</ol></div>`;
   }).join('') + referenceCheck([...refs.values()], at, how) +

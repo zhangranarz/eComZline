@@ -1126,6 +1126,24 @@ test('Route flow: a property in the uri leads to a route for each value the file
   assert.strictEqual(Camel.followRoutes(whole[0], [{ route: whole[0], file: 0 }], 0).steps[1].property.calls[0].missing, 'gone');
 });
 
+test('Route flow: values of a property from other files, when its own file has none', () => {
+  const src = '<routes><route id="a"><from uri="direct:a"/><toD uri="direct:pay_${exchangeProperty[X]}"/><toD uri="direct:${exchangeProperty[Y]}"/><toD uri="${exchangeProperty[Z]}"/><setProperty name="Y"><constant>own</constant></setProperty></route></routes>';
+  const [a] = Camel.parseRoutes(src);
+  assert.deepStrictEqual(Camel.routeCalls(a), ['pay_${exchangeProperty[X]}', 'own', '${exchangeProperty[Z]}']);
+  assert.deepStrictEqual(Camel.propertyCalls(a), ['own']);
+  assert.deepStrictEqual([Camel.propertyIn('pay_${exchangeProperty[X]}'), Camel.propertyIn('own'), Camel.withValue('pay_${exchangeProperty[X]}', '$&1')], ['X', '', 'pay_$&1']);
+  const [b] = Camel.parseRoutes('<route id="b"><from uri="direct:pay_now"/></route>');
+  const asked = [];
+  const { steps } = Camel.followRoutes(a, [{ route: a, file: 0 }, { route: b, file: 1 }], 0, undefined, undefined, name => { asked.push(name); return { calls: name === 'X' ? [{ value: 'now', places: ['p'] }] : [], wide: true }; });
+  assert.deepStrictEqual(asked, ['X', 'Z']);  // not Y: its own file has a value
+  const [call] = steps[0].property.calls;
+  assert.deepStrictEqual([call.value, call.places, call.follow.id, steps[0].property.wide, steps[1].property.wide, steps[1].property.calls[0].missing], ['now', ['p'], 'b', true, undefined, 'own']);
+  // For the list: only values that can name a route.
+  const set = v => `<setProperty name="P"><constant>${v}</constant></setProperty>`;
+  assert.deepStrictEqual(Camel.fileValues(`<routes>${['ok.route', 'true', '42', 'two words', 'direct:x', 'ok.route'].map(set).join('\n')}</routes>`),
+    [{ name: 'P', value: 'ok.route', lines: [1, 6] }, { name: 'P', value: 'direct:x', lines: [5] }]);
+});
+
 test('Reference Route file: base routes are found by <from uri>, else by route id', () => {
   const files = ['payment-spl-1.1.xml', 'base/base-routes.xml'];
   const all = files.flatMap((f, i) => Camel.parseRoutes(sample(ROUTE_DIR + f)).map(route => ({ route, file: i, ref: i === 1 })));
