@@ -2037,3 +2037,19 @@ test('API and Controller files for a country, by a folder named after it', () =>
   assert.deepStrictEqual(['sgpayment', 'paymentsingapore', 'sg', 'payment'].map(w => C.plainWord(w, 'api/sg/X.java', codes)), ['payment', 'payment', 'sg', 'payment']);
   assert.strictEqual(C.plainWord('sgpayment', 'api/X.java', codes), 'sgpayment');
 });
+
+test('the Command file for a country, by a folder named after it', () => {
+  const C = require('../public/shared/country');
+  const { handlerFile, handlerFiles } = require('../public/shared/location');
+  const { codes } = C.parseCodes(C.DEFAULT);
+  const ctl = 'src/main/java/com/acme/api/PayController.java';
+  const impl = 'src/main/java/com/acme/processing/impl/';
+  const files = [impl + 'sg/PayCommand.java', impl + 'PayCommand.java', 'src/main/java/com/acme/vietnam/PayCommand.java', 'src/test/java/com/acme/th/PayCommand.java'];
+  assert.deepStrictEqual(handlerFiles(files, ctl, 'PayCommand'), [files[1], files[0], files[2]]);
+  const find = (code, list = files) => handlerFile(list, ctl, 'PayCommand', p => C.folderRank(p, code, codes));
+  assert.deepStrictEqual(['SG', 'VN', 'TH', '', null].map(c => find(c).file), [files[0], files[2], files[1], files[1], files[1]]);
+  assert.deepStrictEqual(find('TH', [files[0]]), { file: files[0] });  // only for another country
+  assert.deepStrictEqual(find('SG', ['a/sg/PayCommand.java', 'b/sg/PayCommand.java', impl + 'PayCommand.java']), { several: ['a/sg/PayCommand.java', 'b/sg/PayCommand.java'] });
+  assert.deepStrictEqual(find('SG', ['a/sg/PayCommand.java', files[0]]), { file: files[0] });  // under the usual folder
+  assert.strictEqual(find('SG', []), null);
+});

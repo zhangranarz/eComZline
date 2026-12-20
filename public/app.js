@@ -1263,13 +1263,13 @@ const rmIndexes = baseUrl => savedIndexes('ecomzline.' + rmIndexKey(baseUrl, '',
 // without overridden ones: Find Endpoint and Pull use them to fill the APIController box. Files are named as in shared/family.js.
 const methodIndexKey = (prefix, baseUrl, project, repo) => prefix + epIndexKey(baseUrl, project, repo).slice(2);
 function saveMethodIndex(prefix, scan, rows) {
-  // The Controller's handlers, with the file of the class of the one that names the Command (commandFile).
+  // The Controller's handlers, with the files of the class of the one that names the Command (commandFiles; which one depends on the
+  // country traced, see commandOf).
   const files = new Map();
   const fileOf = (file, cls) => {
     const key = `${file} ${cls}`;
-    if (!files.has(key)) files.set(key, Loc.handlerFile(byName.get(`${cls}.java`) || [], file, cls));
-    const hit = files.get(key);
-    return hit && hit.file ? { commandFile: hit.file } : hit ? { commandSeveral: hit.several.slice(0, 8) } : {};
+    if (!files.has(key)) files.set(key, Loc.handlerFiles(byName.get(`${cls}.java`) || [], file, cls).slice(0, 30));
+    return { commandFiles: files.get(key) };
   };
   const byName = new Map();
   for (const p of prefix === 'cf' ? scan.names : []) if (p.endsWith('.java')) { const n = p.split('/').pop(); byName.set(n, [...(byName.get(n) || []), p]); }
@@ -1288,7 +1288,7 @@ function saveMethodIndex(prefix, scan, rows) {
 function methodRows(prefix, family) {
   const indexes = savedIndexes('ecomzline.' + methodIndexKey(prefix, $('conn-url').value, '', '').slice(0, -1));
   if (!indexes.length) return null;
-  const rows = indexes.flatMap(ix => ix.rows.map(x => { const w = Family.locate(x.file, ix); return { ...x, file: w.path, project: w.project, repo: w.repo, level: levelIn(family, w), ...(x.commandFile ? { command: Family.locate(x.commandFile, ix) } : {}) }; }));
+  const rows = indexes.flatMap(ix => ix.rows.map(x => { const w = Family.locate(x.file, ix); return { ...x, file: w.path, project: w.project, repo: w.repo, level: levelIn(family, w), ix, listed: x.file }; }));
   return { mine: rows.filter(x => x.level < family.length), others: rows.filter(x => x.level >= family.length) };
 }
 
@@ -2361,6 +2361,22 @@ function controllerRows(at) {
   const list = at && methodRows('cf', familyFor(at));
   return list ? [...list.mine, ...list.others].filter(r => r.file === at.path && Family.sameRepo(r, at)) : [];
 }
+// How well a Java file suits the country traced (Country.folderRank): that of the API, else that of the Controller file.
+function commandRank(controllerPath) {
+  const codes = countryCodes();
+  const api = apiCode($('api').value);
+  const code = api || (api == null ? null : (Country.ofFolder(controllerPath, codes) || {}).code || '');
+  return { code, rank: p => Country.folderRank(plainPath(p), code, codes) };
+}
+// The Command file of a row of the Controller list: { at: { project, repo, path } }, { several: [files] } or null.
+// old: the list was made before all files of the class were saved, and there may be one for the country.
+function commandOf(row) {
+  const { code, rank } = commandRank(row.file);
+  const files = row.commandFiles || (row.commandFile ? [row.commandFile] : row.commandSeveral || []);
+  const hit = row.handler ? Loc.handlerFile(files, row.listed, Java.handlerClass(row.handler.handler), rank) : null;
+  const old = !row.commandFiles && !!code && !(hit && hit.file && rank(hit.file) === 0);
+  return old ? { old } : hit && hit.file ? { at: Family.locate(hit.file, row.ix) } : hit;
+}
 // A method's handler in the Controller list, for Java.traceFlows.
 function listedHandlers(at) {
   const rows = controllerRows(at);
@@ -2395,17 +2411,21 @@ function fillCommand(names) {
   if (!rows.length) return '';
   const line = html => `<div class="find-route">Command: ${html}</div>`;
   if (rows.every(r => r.handler === undefined)) return line('the saved Controller list has no handlers yet. Scan the repository in the <a href="#" data-tab="repo">Repository</a> tab once more to fill the Command box too.');
-  const row = rows.find(r => r.command) || rows.find(r => r.handler);
+  const row = rows.find(r => r.handler && (commandOf(r) || {}).at) || rows.find(r => r.handler);
   if (!row) return line(`nothing filled in: <code>${esc(rows[0].name)}()</code> in <code>${esc(at.path.split('/').pop())}</code> has no @CommandHandler or @MultipartHandler.`);
   const named = `@${row.handler.kind}Handler of ${esc(row.name)}() in <code>${esc(at.path.split('/').pop())}</code>`;
   const cls = esc(Java.handlerClass(row.handler.handler));
-  if (!row.command) {
-    return line(row.commandSeveral
-      ? `${row.commandSeveral.length} files are named <code>${cls}.java</code> (${named}), so none was chosen: ${row.commandSeveral.map(p => `<code>${esc(plainPath(p))}</code>`).join(', ')}.`
+  const hit = commandOf(row);
+  const { code, rank } = commandRank(at.path);
+  if (!hit || !hit.at) {
+    return line(hit && hit.old ? `the saved Controller list does not say which <code>${cls}.java</code> files are for a country. Pull looks for it; or scan the repository in the <a href="#" data-tab="repo">Repository</a> tab once more.`
+      : hit ? `${hit.several.length} files are named <code>${cls}.java</code> (${named}), so none was chosen: ${hit.several.slice(0, 8).map(p => `<code>${esc(plainPath(p))}</code> ${folderTag(plainPath(p), code)}`.trim()).join(', ')}.`
       : `<code>${cls}.java</code> (${named}) is not in the scanned repository.`);
   }
-  fillCommandBox(row.command);
-  return line(`<code>${cls}.java</code> filled in from the Controller list, by the ${named}${Family.sameRepo(row.command, at) ? '' : `; in ${esc(row.command.repo)}`}.`);
+  fillCommandBox(hit.at);
+  const tag = folderTag(hit.at.path, code);
+  return line(`<code>${cls}.java</code>${tag ? ` ${tag}` : ''} filled in from the Controller list, by the ${named}${Family.sameRepo(hit.at, at) ? '' : `; in ${esc(hit.at.repo)}`}.` +
+    (rank(hit.at.path) === 2 ? ` It is for ${esc(Country.ofFolder(hit.at.path, countryCodes()).name)}; there is none ${code ? `for ${esc(countryCodes().get(code) || code)} or regional` : 'that is regional'}: check it.` : ''));
 }
 
 // For Find Endpoint: the lines about the API and Controller Files, and the Command. m: the Endpoint's row.
@@ -2730,6 +2750,7 @@ $('form').addEventListener('submit', async e => {
     // Second round: the Command classes named by the Controller methods' @CommandHandler or @MultipartHandler. Each is
     // looked for as the file in the Command box, the file in the Controller list, in the Controller's project and
     // repository in the folder = Controller folder - last "api" + processing/impl, and then by its name in the repository and its bases.
+    // Those in a folder of the country traced come first, then the regional ones.
     const handlers = {};
     const byKey = Object.fromEntries(results.map(r => [r.key, r]));
     const content = k => (byKey[k] && byKey[k].content != null ? byKey[k].content : null);
@@ -2745,15 +2766,26 @@ $('form').addEventListener('submit', async e => {
       const find = async name => {
         const inBox = results.find(r => r.key === 'command' && r.content != null && r.loc && r.loc.path.split('/').pop() === `${name}.java`);
         if (inBox) return inBox;
-        const row = listed.find(r => r.command && r.command.path.split('/').pop() === `${name}.java`);
+        const row = listed.find(r => r.handler && Java.handlerClass(r.handler.handler) === name && commandOf(r));
+        const known = row ? commandOf(row) : null;
+        const { code, rank } = commandRank(at.path);
+        const none = several => ({ key: 'command', label: 'Command', url: `${name}.java`, several: true, error: `${several.length} files are named ${name}.java, so none was chosen: ${several.slice(0, 8).map(plainPath).join(', ')}.` });
+        const search = async () => {
+          const family = familyFor(at);
+          const { files } = await familyFinder(family, conn, at);
+          const hit = Loc.handlerFile(files, Family.nameFrom(family[0], at, at.path), name, rank);
+          return hit && hit.file ? { at: Family.locate(hit.file, family[0]) } : hit;
+        };
+        if (known && known.several) return none(known.several);
+        // For a country, without a list that tells: look at all files of that name before the usual folder.
+        const early = code && !(known && known.at) ? await search() : null;
+        if (early && early.several) return none(early.several);
         const usual = { project: at.project, repo: at.repo, path: `${Loc.commandPathFrom(at.path)}/${name}.java` };
-        const first = await pullAt(row ? row.command : usual);
-        if (first.status !== 404) return first;
-        const family = familyFor(at);
-        const { files } = await familyFinder(family, conn, at);
-        const hit = Loc.handlerFile(files, Family.nameFrom(family[0], at, at.path), name);
-        if (hit && hit.several) return { ...first, error: `${hit.several.length} files are named ${name}.java, so none was chosen: ${hit.several.slice(0, 8).map(plainPath).join(', ')}.` };
-        const w = hit && Family.locate(hit.file, family[0]);
+        const first = await pullAt((known && known.at) || (early && early.at) || usual);
+        if (first.status !== 404 || early) return first;
+        const hit = await search();
+        if (hit && hit.several) return none(hit.several);
+        const w = hit && hit.at;
         return w && !(Family.sameRepo(w, first.loc) && w.path === first.loc.path) ? pullAt(w) : first;
       };
       await Promise.all(names.map(async name => { handlers[name] = await find(name); }));
@@ -2913,7 +2945,7 @@ function render(results, apiPath, handlers = {}) {
     if (r.commandAuto) {
       const h = r.commandAuto.handler;
       const v = h.validator ? `; validator <code>${esc(h.validator)}</code>` : '';
-      return `<code>${esc(h.command)}</code>${r.commandAuto.error ? ' <span class="none">(not found)</span>' : ''} <small>(@${h.kind}Handler${h.name === h.command ? '' : ` <code>${esc(h.name)}</code>`}${v})</small>`;
+      return `<code>${esc(h.command)}</code>${r.commandAuto.error ? ` <span class="none">(${r.commandAuto.several ? 'several files' : 'not found'})</span>` : ''}${r.commandAuto.loc ? ` ${folderTag(r.commandAuto.loc.path, apiCode(apiPath))}`.trimEnd() : ''} <small>(@${h.kind}Handler${h.name === h.command ? '' : ` <code>${esc(h.name)}</code>`}${v})</small>`;
     }
     return src('command') != null ? names(r.command) : notPulled;
   };
