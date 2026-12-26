@@ -156,6 +156,33 @@ When e.g. `spl-payments` is built on `spl-core`, pick `spl-payments` in the Repo
 
 This goes by names only. It does not read the versions in `pom.xml` or Gradle files, and uses the default branch of the base.
 
+### Pulled repositories and the offline copy
+
+Every **Pull from Bitbucket** is kept while the page is open (at most 20, the newest first). They are listed under the button as **Pulled:** `spl-payments 8` `banking-api 51`, and a click shows that one again, with its Folders and lists. The files already read are not read again, so this needs no Bitbucket requests. Pull again to get the files fresh. Reloading the page forgets them: export them to keep them.
+
+**Export…** saves the pulled repositories of this Bitbucket URL to one file, `eComZline-banking-api-20261226-1030.ecomz.json` (or `-2-repositories-` for several). It is plain JSON:
+
+```json
+{ "format": "eComZline offline copy", "version": 1, "exported": "2026-12-26T10:30:00.000Z",
+  "bitbucket": "https://bitbucket.example.com",
+  "repositories": [ { "project": "PAY", "repo": "banking-api", "folders": [""], "base": "PAY/spl-core",
+      "pulled": "…", "files": ["src/main/…/PaymentEndpoint.java", "…"],
+      "texts": { "src/main/…/PaymentEndpoint.java": "package …" },
+      "lists": { "ep": {…}, "rm": {…}, "bm": {…}, "af": {…}, "cf": {…}, "pm": {…}, "um": {…} } } ] }
+```
+
+- **files**: every file of the repository (or of the folder pulled); **texts**: the files read, with their text; **lists**: the Endpoint, Routes, Beans, API File, Controller, Processor and Util lists as made. A folder pulled and then the whole repository become one entry.
+- **Also read the N code files not read yet** (ticked): before writing, reads every `.java`, `.xml`, `.vm`, `.ftl`, `.properties`, `.yml`, `.json`, `.sql`, `.xsd`, `.wsdl` file the lists did not need (not those under `src/test`), so eComm Trace can follow any class offline. Untick it for a small file with only what the lists read; **Stop** stops the reading and exports nothing.
+- JSON was chosen because the page can write and read it without any library, it opens in any editor, and one file carries a whole family of repositories. It holds the code of these repositories: keep it as safe as a checkout of them. `*.ecomz.json` is in `.gitignore`.
+
+**Settings › Offline copy › Load** reads such a file (any number of times; a repository loaded again replaces the one before). Its repositories show under **Pulled** (tagged *offline*), its lists are used as if made here, its base repositories are set where none is, and an empty Bitbucket URL is filled in from it. The copy is kept until the page is reloaded or **Forget** is clicked. eComm Trace and Repository then read its repositories from it:
+
+- **without a password**: from the copy (no login needed);
+- **with a password**: from Bitbucket, and from the copy when Bitbucket can't be reached;
+- **Work offline** ticked: only from the copy; Bitbucket is never asked.
+
+The eComm Trace tab says so above the API (*offline copy: 2 repositories, working offline*), and after a Pull: *11 files from the offline copy (exported 26/12/2026, 10:30), as Bitbucket could not be reached.* A repository that is not in the copy says *… is not in the offline copy*, and a file that is listed but was exported without its text says to export again with the code files. The copy is of the default branch at the time of the export: a branch in a file URL is not minded.
+
 ## What you can enter
 
 Each box's file URL (built from its parts, or typed/pasted) can be any of:

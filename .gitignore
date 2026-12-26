@@ -10,3 +10,6 @@ __pycache__/
 *.csv
 ~$*
 !samples/demo-list.csv
+
+# Offline copies (Repository › Export): they hold company code
+*.ecomz.json

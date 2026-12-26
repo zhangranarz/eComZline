@@ -335,3 +335,16 @@ pre { margin: 0; overflow: auto; max-height: 75vh; background: var(--code-bg); f
 .dg-head-on, .dg-head-response { fill: var(--accent); }
 .diagram-empty { color: var(--muted); margin: 0; }
 .dg-edge { stroke-linejoin: round; }
+
+/* Repository: the repositories pulled this session, and Export */
+.pulled { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
+.pulled-label { color: var(--muted); font-size: 13px; }
+.pulled-chip { padding: 3px 10px; font-size: 13px; font-weight: 500; background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 14px; }
+.pulled-chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.export-box { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
+.export-box .note { margin: 4px 0; }
+.offline-list { margin: 8px 0 0; padding-left: 20px; font-size: 13px; }
+.export-box label.check, .offline-actions label.check { display: inline-flex; align-items: center; gap: 6px; margin: 4px 0; font-size: 13px; }
+.export-box label.check[hidden] { display: none; }
+.export-box label.check span { display: inline; font-weight: 400; margin: 0; }
+.export-box label.check input, .offline-actions label.check input { width: auto; margin: 0; }

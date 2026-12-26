@@ -12,6 +12,9 @@ const Country = window.eComZCountry;
 const Template = window.eComZTemplate;
 const Natures = window.eComZNatures;
 const Logic = window.eComZLogic;
+const Off = window.eComZOffline;
+// The offline copy loaded in Settings (see shared/offline.js): "project/repo" in lower case -> its repository.
+const offline = { repos: new Map(), bitbucket: '', exported: '', name: '', keys: [] };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // The tool was called StoryZLine before: what that version saved in this browser moves to the new names, once.
@@ -91,7 +94,9 @@ function updateState() {
   const login = loggedIn ? `logged in as <b>${esc(c.user)}</b>`
     : !c.user || !c.password ? '<span class="warn">not logged in</span>'
     : 'login not checked yet';
-  $('login-summary').innerHTML = `Bitbucket: <b>${esc(c.baseUrl)}</b> · ${login} ·` + settingsLink('Settings');
+  const n = offline.repos.size;
+  const copy = !n ? '' : ` · <b>offline copy</b>: ${n} repositor${n === 1 ? 'y' : 'ies'}, ${offlineOnly() ? 'working offline' : !c.password ? 'used (no password)' : 'used when Bitbucket can\'t be reached'}`;
+  $('login-summary').innerHTML = `Bitbucket: <b>${esc(c.baseUrl)}</b> · ${login}${copy} ·` + settingsLink('Settings');
 }
 
 function setConnStatus(text, isError = false) {
@@ -779,11 +784,21 @@ async function getFromBitbucket(url, conn) {
 // for a Bitbucket reply) when it can't be listed.
 async function listFiles({ project, repo, ref = '', folder = '' }, conn, onPage = () => {}) {
   const cfg = { ...conn, project, repo };
+  const off = copyOf({ project, repo });
+  const fromCopy = () => ({ files: Off.filesIn(off.files, folder), capped: false, offline: true });
+  if (off && offlineFirst(conn)) return fromCopy();
+  if (offlineFirst(conn)) throw Object.assign(new Error(notInCopy({ project, repo }, conn)), { status: 404 });
   const files = [];
   let url = Loc.fileListUrl({ project, repo, ref, folder }, cfg);
   while (url && files.length < MAX_REPO_FILES) {
     onPage(files.length);
-    const reply = await getFromBitbucket(url, conn);
+    let reply;
+    try {
+      reply = await getFromBitbucket(url, conn);
+    } catch (err) {
+      if (off) return fromCopy();  // Bitbucket can't be reached
+      throw err;
+    }
     const problem = Loc.responseProblem(reply, `Not found: ${project}/${repo}${folder ? '/' + folder : ''}. Check Project, Repository and Path.`);
     if (problem) throw Object.assign(new Error(problem), { status: reply.status });
     const page = Loc.parseFileList(reply.body, url, Loc.isCloud(cfg), folder);
@@ -829,7 +844,7 @@ async function familyFinder(family, conn, loc = null) {
 $('repo-form').addEventListener('submit', async e => {
   e.preventDefault();
   const conn = connection();
-  if (!conn.baseUrl || !conn.user || !conn.password) {
+  if (!conn.baseUrl || (!offline.repos.size && (!conn.user || !conn.password))) {
     setRepoStatus('');
     showTab('settings');
     setConnStatus(`Fill in the ${!conn.baseUrl ? 'Bitbucket URL' : !conn.user ? 'user ID' : 'password'} to pull from Bitbucket.`, true);
@@ -864,41 +879,287 @@ const scans = new Map();
 async function scanRepository({ project, repo, folder }, conn, before, wait, problems = []) {
   const cfg = { ...conn, project, repo };
   const where = `${project}/${repo}${folder ? '/' + folder : ''}`;
-  let files, capped;
+  let files, capped, fromCopy;
   try {
-    ({ files, capped } = await listFiles({ project, repo, folder }, conn, n => setRepoStatus(`${before}scanning ${where}… ${n} files`)));
+    ({ files, capped, offline: fromCopy } = await listFiles({ project, repo, folder }, conn, n => setRepoStatus(`${before}scanning ${where}… ${n} files`)));
   } catch (err) {
     if (err.status === 401) { loggedIn = false; updateState(); }
     setRepoStatus([...problems, err.message].join(' '), true);
     return err;
   }
-  loggedIn = true;
+  if (!fromCopy) loggedIn = true;
   updateState();
-  const scan = { project, repo, folder, files, cfg, open: new Set() };
-  // Its bases' files, to look up what is not here. names: the files of all of them (see shared/family.js).
-  scan.family = familyOf(scan);
-  scan.parents = await Promise.all(scan.family.slice(1).map(async r => {
-    const key = `${conn.baseUrl}|${Family.nameOf(r)}`;
-    return scans.get(key) || { ...r, files: (await classFinder({ ...r, ref: '' }, conn)).files, cfg: { ...conn, ...r } };
-  }));
-  scan.names = scan.parents.length ? Family.mergeFiles([scan, ...scan.parents]) : files;
+  const scan = { project, repo, folder, files, cfg, open: new Set(), pulled: Date.now() };
+  // Read from the offline copy (Bitbucket down, no password, or working offline): its files too.
+  if (fromCopy) scan.copy = copyOf(scan);
+  await prepare(scan, conn);
   if (!folder) scans.set(`${conn.baseUrl}|${Family.nameOf(scan)}`, scan);
   familyFinders.clear();
   repoScan = scan;
+  remember(scan);
   // A fresh list for class lookups: this one when it is the whole repository, else fetched when needed.
   for (const k of finders.keys()) if (k.startsWith(finderKey(conn, project, repo, ''))) finders.delete(k);
   if (!folder) finders.set(finderKey(conn, project, repo, ''), Promise.resolve({ files, find: Loc.javaFinder(files), complete: !capped }));
   const base = scan.parents.length ? ` Base: ${scan.parents.map(p => `${Family.nameOf(p)}, ${p.files.length} files`).join('; ')}.` : '';
   setRepoStatus(wait ? `${before}reading the lists of ${where}…`
-    : [...problems, `Scanned ${where}: ${files.length} file${files.length === 1 ? '' : 's'}${capped ? ` (stopped at ${MAX_REPO_FILES}; scan a folder with Path)` : ''}.${base}`].join(' '), capped || problems.length > 0);
-  $('repo-subs').hidden = false;
-  showRepoSub(store.get('repoSub') || 'folders');
-  drawRepoTree();
-  const lists = Promise.all([mapEndpoints(), apiFileList.map(), controllerFileList.map(), mapRoutes(), processorList.map(), utilList.map()]);
-  suggestFolders();
+    : [...problems, `${fromCopy ? 'From the offline copy' : 'Scanned'} ${where}: ${files.length} file${files.length === 1 ? '' : 's'}${capped ? ` (stopped at ${MAX_REPO_FILES}; scan a folder with Path)` : ''}.${base}`].join(' '), capped || problems.length > 0);
+  const lists = openScan(scan);
   if (wait) await lists;
   return null;
 }
+
+// Its bases' files, to look up what is not here. names: the files of all of them (see shared/family.js).
+async function prepare(scan, conn = connection()) {
+  scan.family = familyOf(scan);
+  scan.parents = await Promise.all(scan.family.slice(1).map(async r => {
+    const key = `${conn.baseUrl}|${Family.nameOf(r)}`;
+    return scans.get(key) || { ...r, files: (await classFinder({ ...r, ref: '' }, conn)).files, cfg: { ...conn, ...r } };
+  }));
+  scan.names = scan.parents.length ? Family.mergeFiles([scan, ...scan.parents]) : scan.files;
+}
+
+// Shows a scan in the Repository tab and makes its lists (files already read are not read again). Returns when they are done.
+function openScan(scan) {
+  repoScan = scan;
+  familyFinders.clear();
+  $('repo-subs').hidden = false;
+  showRepoSub(store.get('repoSub') || 'folders');
+  drawRepoTree();
+  drawPulled();
+  const lists = Promise.all([mapEndpoints(), apiFileList.map(), controllerFileList.map(), mapRoutes(), processorList.map(), utilList.map()]);
+  suggestFolders();
+  return lists;
+}
+
+// ---- The repositories pulled this session: shown again with a click, and exported as an offline copy ----
+
+const MAX_PULLED = 20;
+const pulled = [];  // newest first
+const normUrl = url => String(url || '').trim().replace(/\/+$/, '').toLowerCase();
+const scanName = s => `${s.repo}${s.folder ? '/' + s.folder : ''}`;
+function remember(scan) {
+  const same = s => normUrl(s.cfg.baseUrl) === normUrl(scan.cfg.baseUrl) && Family.sameRepo(s, scan) && s.folder === scan.folder;
+  const at = pulled.findIndex(same);
+  if (at >= 0) pulled.splice(at, 1);
+  pulled.unshift(scan);
+  pulled.length = Math.min(pulled.length, MAX_PULLED);
+  drawPulled();
+}
+function drawPulled() {
+  $('repo-pulled').hidden = !pulled.length;
+  $('repo-pulled-list').innerHTML = pulled.map((s, i) => {
+    const when = s.copy ? `from the offline copy ${offline.name}` : `pulled at ${new Date(s.pulled).toLocaleTimeString()}`;
+    return `<button type="button" class="pulled-chip" data-pulled="${i}" aria-pressed="${s === repoScan}" title="${esc(`${s.project}/${scanName(s)}: ${s.files.length} files, ${when}. Click to show it again.`)}">${esc(scanName(s))} <span class="subtab-count">${s.files.length}</span>${s.copy ? ' <span class="rf-tag">offline</span>' : ''}</button>`;
+  }).join('');
+  if (!$('repo-export-box').hidden) drawExportBox();
+}
+$('repo-pulled-list').addEventListener('click', async e => {
+  const b = e.target.closest('[data-pulled]');
+  if (!b) return;
+  const scan = pulled[+b.dataset.pulled];
+  if (!scan || scan === repoScan) return;
+  if (!scan.family) await prepare(scan);
+  setRepoStatus(`Showing ${scan.project}/${scanName(scan)}: ${scan.files.length} files, ${scan.copy ? 'from the offline copy' : `pulled at ${new Date(scan.pulled).toLocaleTimeString()}`}. Pull from Bitbucket to get it fresh.`);
+  openScan(scan);
+});
+
+// Export: what the file will hold. Only the repositories of this Bitbucket URL (and the offline copy's).
+const exportScans = () => pulled.filter(s => s.copy || normUrl(s.cfg.baseUrl) === normUrl(connection().baseUrl));
+// The code files that were not read yet (not those under src/test, unless that is what was pulled).
+function unreadCode(list) {
+  const seen = new Set(), out = [];
+  for (const s of list) {
+    if (s.copy) continue;  // can only give what it has
+    const isTest = Loc.isTestFile(s.folder + '/');
+    const sameRepo = list.filter(x => Family.sameRepo(x, s));
+    for (const file of s.files) {
+      const k = `${Off.key(s.project, s.repo)}|${file}`;
+      if (seen.has(k) || !Off.CODE_FILE.test(file) || (!isTest && Loc.isTestFile(file))) continue;
+      seen.add(k);
+      if (!sameRepo.some(x => x.texts && x.texts.has(file))) out.push({ scan: s, file });
+    }
+  }
+  return out;
+}
+function drawExportBox() {
+  const list = exportScans();
+  const n = unreadCode(list).length;
+  $('export-what').textContent = list.length ? `${list.length} repositor${list.length === 1 ? 'y' : 'ies'}: ${list.map(s => `${s.project}/${scanName(s)}`).join(', ')}.` : 'Nothing pulled from this Bitbucket URL yet.';
+  $('export-all-label').hidden = !n;
+  $('export-all-text').textContent = `Also read the ${n} code file${n === 1 ? '' : 's'} not read yet (.java, .xml, .vm, .properties …), so eComm Trace can follow any class${n > 2000 ? '; this takes a while' : ''}`;
+  $('export-go').disabled = !list.length;
+}
+$('repo-export').addEventListener('click', () => {
+  $('repo-export-box').hidden = !$('repo-export-box').hidden;
+  $('repo-export').setAttribute('aria-expanded', String(!$('repo-export-box').hidden));
+  if (!$('repo-export-box').hidden) drawExportBox();
+});
+// The lists saved for a repository (Endpoint, Routes, Beans, API File, Controller, Processor, Util): prefix -> list.
+function listsOf(s) {
+  const tail = `Index:${normUrl(s.cfg.baseUrl)}|${s.project}/${s.repo}`;
+  const out = {};
+  const take = (k, get) => {
+    if (!k || !k.startsWith('ecomzline.') || !k.endsWith(tail)) return;
+    const prefix = k.slice('ecomzline.'.length, k.length - tail.length);
+    if (/^[a-z]+$/.test(prefix) && !out[prefix]) { try { out[prefix] = get(); } catch { /* skip a damaged entry */ } }
+  };
+  for (const [k, v] of pageIndexes) take(k, () => v);
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); take(k, () => JSON.parse(localStorage.getItem(k))); } } catch { /* storage unavailable */ }
+  return out;
+}
+async function textsOf(s) {
+  const out = new Map(s.copy ? s.copy.texts : []);
+  for (const [file, read] of s.texts || []) {
+    const res = await read;
+    if (res && typeof res.content === 'string') out.set(file, res.content);
+  }
+  return out;
+}
+let exporting = null;
+$('export-go').addEventListener('click', async () => {
+  if (exporting) { exporting.stop = true; return; }
+  const list = exportScans();
+  if (!list.length) return;
+  const job = exporting = { stop: false };
+  const say = (text, bad = false) => { $('export-status').textContent = text; $('export-status').className = bad ? 'error' : ''; };
+  $('export-go').textContent = 'Stop';
+  try {
+    if ($('export-all').checked && !$('export-all-label').hidden) {
+      const todo = unreadCode(list), queue = todo.slice(), conn = connection();
+      let done = 0;
+      await Promise.all(Array.from({ length: Math.min(LIST_PARALLEL, queue.length) }, async () => {
+        while (queue.length && !job.stop) {
+          const t = queue.shift();
+          await readScanned(t.scan, t.file, conn);
+          done++;
+          if (done % 10 === 0 || !queue.length) say(`reading ${done} of ${todo.length} files…`);
+        }
+      }));
+      if (job.stop) { say('Stopped: nothing was exported (the files read are kept for the next Export).'); return; }
+    }
+    say('Writing the file…');
+    const repos = await Promise.all(list.map(async s => ({
+      project: s.project, repo: s.repo, folder: s.folder, base: baseTexts()[baseKey(s)] || (s.copy ? s.copy.base : ''),
+      pulled: new Date(s.pulled).toISOString(), files: s.files, texts: await textsOf(s), lists: { ...(s.copy ? s.copy.lists : {}), ...listsOf(s) },
+    })));
+    const data = Off.build({ bitbucket: connection().baseUrl || offline.bitbucket, repos });
+    const text = JSON.stringify(data);
+    const name = Off.fileName(data.repositories);
+    saveFile(name, text, 'application/json');
+    const texts = data.repositories.reduce((n, r) => n + Object.keys(r.texts).length, 0);
+    const files = data.repositories.reduce((n, r) => n + r.files.length, 0);
+    say(`Exported ${name}: ${data.repositories.length} repositor${data.repositories.length === 1 ? 'y' : 'ies'}, ${files} files listed, ${texts} with their text, ${(text.length / 1048576).toFixed(1)} MB. Load it in Settings › Offline copy when Bitbucket is down.`);
+  } catch (err) {
+    say(`Export failed: ${err.message}`, true);
+  } finally {
+    exporting = null;
+    $('export-go').textContent = 'Download';
+  }
+});
+
+// ---- The offline copy (Settings): files read from a file exported above instead of Bitbucket ----
+
+const offlineOnly = () => offline.repos.size > 0 && $('offline-only').checked;
+// Read from the copy first: when working offline, or without a password.
+const offlineFirst = conn => offline.repos.size > 0 && (offlineOnly() || !conn.password);
+const copyOf = where => offline.repos.get(Off.key(where.project, where.repo)) || null;
+const notInCopy = (where, conn) => `${where.project}/${where.repo} is not in the offline copy.` +
+  (offlineOnly() ? ' Untick "Work offline" (Settings) to pull it from Bitbucket.' : !conn.password ? ' Fill in the password to pull it from Bitbucket.' : '');
+// A file of the copy as fetchFile gives it (offline: true). why: Bitbucket could not be reached.
+function fromCopy(c, loc, off, why = '') {
+  const text = off.texts.get(loc.path);
+  if (text != null) return { ...c, loc, content: text, offline: true, ...(why ? { offlineWhy: why } : {}) };
+  const error = off.fileSet.has(loc.path)
+    ? `${loc.path.split('/').pop()} is in the offline copy of ${off.repo}, but without its text: export again with "Also read the code files".`
+    : `File not found in the offline copy: ${loc.project}/${loc.repo}/${loc.path}.`;
+  return { ...c, loc, offline: true, status: 404, error: error + (why ? ` Bitbucket: ${why}` : '') };
+}
+// For the status line after a Pull: how many files came from the copy.
+function copyNote(results) {
+  const n = results.filter(r => r.offline && r.content != null).length;
+  if (!n) return '';
+  return `${n} file${n === 1 ? '' : 's'} from the offline copy (exported ${new Date(offline.exported).toLocaleString()})${results.some(r => r.offlineWhy) ? ', as Bitbucket could not be reached' : ''}. `;
+}
+function setOfflineStatus(text, bad = false) {
+  $('offline-status').textContent = text;
+  $('offline-status').className = bad ? 'error' : '';
+}
+function drawOffline() {
+  const repos = [...offline.repos.values()];
+  $('offline-only').disabled = !repos.length;
+  $('offline-forget').hidden = !repos.length;
+  $('offline-state').textContent = repos.length ? `${offline.name}, exported ${new Date(offline.exported).toLocaleString()}` : 'none loaded';
+  const names = { ep: 'Endpoint', rm: 'Routes', bm: 'Beans', af: 'API File', cf: 'Controller', pm: 'Processor', um: 'Util' };
+  $('offline-list').innerHTML = repos.map(r => `<li><b>${esc(r.project)}/${esc(r.repo)}</b>${r.base ? ` (base ${esc(r.base)})` : ''}: ${r.files.length} files, ${r.texts.size} with their text` +
+    `${Object.keys(r.lists).length ? `; lists: ${esc(Object.keys(r.lists).map(k => names[k] || k).join(', '))}` : ''}</li>`).join('');
+  $('offline-use').textContent = !repos.length ? '' : offlineOnly() ? 'Everything is read from this copy; Bitbucket is not asked.'
+    : 'Used for these repositories when there is no password or Bitbucket can\'t be reached; tick Work offline to use only it.';
+  updateState();
+}
+function loadCopy(copy, name) {
+  if (!$('conn-url').value.trim() && copy.bitbucket) {
+    $('conn-url').value = copy.bitbucket;
+    store.set('baseUrl', copy.bitbucket);
+  }
+  Object.assign(offline, { bitbucket: copy.bitbucket, exported: copy.exported, name });
+  const conn = connection();
+  const urls = [...new Set([copy.bitbucket, conn.baseUrl].filter(Boolean))];
+  const bases = baseTexts();
+  for (const r of copy.repos) {
+    r.fileSet = new Set(r.files);
+    offline.repos.set(Off.key(r.project, r.repo), r);
+    // Its lists, as if made here: Find Endpoint, the Route flow and the rest look them up.
+    for (const url of urls) {
+      for (const [prefix, data] of Object.entries(r.lists)) {
+        if (!data || !Array.isArray(data.rows)) continue;
+        const key = 'ecomzline.' + prefix + epIndexKey(url, r.project, r.repo).slice(2);
+        pageIndexes.set(key, data);
+        offline.keys.push(key);
+      }
+    }
+    if (r.base && !bases[baseKey(r)]) bases[baseKey(r)] = r.base;
+  }
+  store.set('bases', JSON.stringify(bases));
+  // In the Repository tab as pulled repositories.
+  for (const r of copy.repos.slice().reverse()) {
+    const scan = { project: r.project, repo: r.repo, folder: r.folders.length === 1 ? r.folders[0] : '', files: r.files, cfg: { ...conn, project: r.project, repo: r.repo },
+      open: new Set(), pulled: Date.parse(r.pulled) || Date.parse(copy.exported) || Date.now(), copy: r };
+    const key = `${conn.baseUrl}|${Family.nameOf(scan)}`;
+    if (!scan.folder && !scans.has(key)) scans.set(key, scan);
+    remember(scan);
+  }
+  finders.clear();
+  familyFinders.clear();
+  drawOffline();
+}
+$('offline-file').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  setOfflineStatus('Loading…');
+  try {
+    const copy = Off.parse(await file.text());
+    loadCopy(copy, file.name);
+    setOfflineStatus(`Loaded ${copy.repos.length} repositor${copy.repos.length === 1 ? 'y' : 'ies'}; they are also under Repository › Pulled.`);
+  } catch (err) {
+    setOfflineStatus(err.message, true);
+  }
+});
+$('offline-only').addEventListener('change', drawOffline);
+$('offline-forget').addEventListener('click', () => {
+  for (const k of offline.keys) pageIndexes.delete(k);
+  for (let i = pulled.length - 1; i >= 0; i--) if (pulled[i].copy) pulled.splice(i, 1);
+  for (const [k, s] of scans) if (s.copy) scans.delete(k);
+  if (repoScan && repoScan.copy) { repoScan = null; $('repo-subs').hidden = true; }
+  Object.assign(offline, { bitbucket: '', exported: '', name: '', keys: [] });
+  offline.repos.clear();
+  $('offline-only').checked = false;
+  finders.clear();
+  familyFinders.clear();
+  drawPulled();
+  drawOffline();
+  setOfflineStatus('Forgotten.');
+});
 
 // A file of a scan or of its bases, named as in shared/family.js: its text, and its Bitbucket page.
 function readNamed(scan, file, conn) {
@@ -948,7 +1209,9 @@ const LIST_PARALLEL = 6;
 function readScanned(scan, file, conn) {
   scan.texts = scan.texts || new Map();
   if (!scan.texts.has(file)) {
-    scan.texts.set(file, fetchFile({ key: 'list', label: 'File', url: file }, scan.cfg, conn).then(res => {
+    const c = { key: 'list', label: 'File', url: file };
+    const read = scan.copy ? Promise.resolve(fromCopy(c, { project: scan.project, repo: scan.repo, path: file, ref: '' }, scan.copy)) : fetchFile(c, scan.cfg, conn);
+    scan.texts.set(file, read.then(res => {
       if (res.error) scan.texts.delete(file);
       return res;
     }));
@@ -2848,7 +3111,16 @@ async function fetchFile(c, cfg, conn) {
   let loc;
   try {
     loc = Loc.resolveLocation(c.url, cfg);
-    const reply = await getFromBitbucket(loc.rawUrl, conn);
+    const off = copyOf(loc);
+    if (off && offlineFirst(conn)) return fromCopy(c, loc, off);
+    if (offlineFirst(conn)) return { ...c, loc, error: notInCopy(loc, conn), status: 404 };
+    let reply;
+    try {
+      reply = await getFromBitbucket(loc.rawUrl, conn);
+    } catch (err) {
+      if (off) return fromCopy(c, loc, off, err.message);  // Bitbucket can't be reached
+      throw err;
+    }
     const problem = Loc.responseProblem(reply,
       `File not found: ${loc.project}/${loc.repo}/${loc.path}${loc.ref ? ` at ${loc.ref}` : ''}.`);
     if (problem) return { ...c, loc, error: problem, status: reply.status };
@@ -2861,7 +3133,7 @@ async function fetchFile(c, cfg, conn) {
 $('form').addEventListener('submit', async e => {
   e.preventDefault();
   const conn = connection();
-  if (!conn.baseUrl || !conn.user || !conn.password) {
+  if (!conn.baseUrl || (!offline.repos.size && (!conn.user || !conn.password))) {
     setStatus('');
     showTab('settings');
     setConnStatus(`Fill in the ${!conn.baseUrl ? 'Bitbucket URL' : !conn.user ? 'user ID' : 'password'} to pull files.`, true);
@@ -2914,7 +3186,10 @@ $('form').addEventListener('submit', async e => {
     const folder = loc.path.split('/').slice(0, -1).join('/');
     const where = `${loc.project}/${loc.repo}/${folder}`;
     const names = [];
-    try {
+    const off = copyOf(loc);
+    if (off && offlineFirst(conn)) names.push(...Off.namesInFolder(off.files, folder));
+    else if (offlineFirst(conn)) return [{ ...c, loc, error: notInCopy(loc, conn), status: 404 }];
+    else try {
       let url = Loc.folderListUrl({ ...loc, folder }, cfg);
       for (let page = 0; url && page < 50; page++) {
         const reply = await post('/api/get', { url, connection: conn });
@@ -2925,7 +3200,8 @@ $('form').addEventListener('submit', async e => {
         url = list.next;
       }
     } catch (err) {
-      return [{ ...c, loc, error: err.message }];
+      if (!off) return [{ ...c, loc, error: err.message }];
+      names.push(...Off.namesInFolder(off.files, folder));  // Bitbucket can't be reached
     }
     const rx = Loc.globToRegExp(pattern);
     const hits = names.filter(n => rx.test(n)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
@@ -3001,14 +3277,14 @@ $('form').addEventListener('submit', async e => {
 
     const all = [...results, ...Object.values(handlers).filter(h => !results.includes(h))];
     const ok = all.filter(r => r.content != null);
-    if (ok.length) loggedIn = true;
+    if (ok.some(r => !r.offline)) loggedIn = true;
     if (all.some(r => r.status === 401)) loggedIn = false;
     updateState();
     render(results, apiPath, handlers);
     const failed = all.filter(r => r.error);
-    setStatus(failed.length
+    setStatus(copyNote(all) + (failed.length
       ? `Pulled ${ok.length} of ${all.length} files. ${failed.map(r => `${r.label}: ${r.error}`).join(' ')}`
-      : `Pulled ${ok.length} file${ok.length === 1 ? '' : 's'}.`, failed.length > 0);
+      : `Pulled ${ok.length} file${ok.length === 1 ? '' : 's'}.`), failed.length > 0);
   } finally {
     $('go').disabled = false;
   }

@@ -2208,3 +2208,42 @@ test('the Command file for a country, by a folder named after it', () => {
   assert.deepStrictEqual(find('SG', ['a/sg/PayCommand.java', files[0]]), { file: files[0] });  // under the usual folder
   assert.strictEqual(find('SG', []), null);
 });
+
+test('offline copy: build merges the parts of a repository, parse reads it back', () => {
+  const Off = require('../public/shared/offline');
+  const data = Off.build({ bitbucket: 'https://bb.example', repos: [
+    { project: 'PAY', repo: 'pay-api', folder: 'src/main', files: ['src/main/A.java'], texts: new Map([['src/main/A.java', 'class A {}']]), lists: { ep: { rows: [1] } }, pulled: '2026-01-01' },
+    { project: 'PAY', repo: 'pay-api', folder: '', files: ['src/main/A.java', 'pom.xml'], texts: { 'pom.xml': '<p/>' }, lists: { rm: { rows: [] } }, base: 'PAY/core', pulled: '2026-01-02' },
+    { project: 'PAY', repo: 'core', folder: '', files: ['B.java'], texts: {} },
+  ] }, new Date('2026-12-26T10:00:00Z'));
+  assert.equal(data.format, Off.FORMAT);
+  assert.equal(data.repositories.length, 2);
+  const pay = data.repositories[0];
+  assert.deepEqual(pay.folders, ['']);
+  assert.deepEqual(pay.files, ['pom.xml', 'src/main/A.java']);
+  assert.deepEqual(Object.keys(pay.texts).sort(), ['pom.xml', 'src/main/A.java']);
+  assert.deepEqual(Object.keys(pay.lists).sort(), ['ep', 'rm']);
+  assert.equal(pay.base, 'PAY/core');
+  assert.equal(pay.pulled, '2026-01-02');
+  const back = Off.parse(JSON.stringify(data));
+  assert.equal(back.bitbucket, 'https://bb.example');
+  assert.equal(back.repos[0].texts.get('src/main/A.java'), 'class A {}');
+  assert.throws(() => Off.parse('nope'), /not JSON/);
+  assert.throws(() => Off.parse('{"format":"x"}'), /not an eComZline offline copy/);
+  assert.throws(() => Off.parse(JSON.stringify({ ...data, version: 99 })), /newer/);
+  assert.throws(() => Off.parse(JSON.stringify({ ...data, repositories: [] })), /no repositories/);
+});
+
+test('offline copy: file lists, folder listings and the file name', () => {
+  const Off = require('../public/shared/offline');
+  const files = ['a/b/X.java', 'a/b/c/Y.java', 'a/Z.xml', 'top.txt'];
+  assert.deepEqual(Off.filesIn(files, 'a/b'), ['a/b/X.java', 'a/b/c/Y.java']);
+  assert.deepEqual(Off.filesIn(files, ''), files);
+  assert.deepEqual(Off.namesInFolder(files, 'a/b'), ['X.java']);
+  assert.deepEqual(Off.namesInFolder(files, ''), ['top.txt']);
+  assert.equal(Off.key('PAY', 'Pay-API'), 'pay/pay-api');
+  const at = new Date(2026, 11, 26, 9, 5);
+  assert.equal(Off.fileName([{ repo: 'pay-api' }], at), 'eComZline-pay-api-20261226-0905.ecomz.json');
+  assert.equal(Off.fileName([{ repo: 'a' }, { repo: 'b' }], at), 'eComZline-2-repositories-20261226-0905.ecomz.json');
+  assert.ok(Off.CODE_FILE.test('A.java') && Off.CODE_FILE.test('x.vm') && !Off.CODE_FILE.test('logo.png'));
+});
