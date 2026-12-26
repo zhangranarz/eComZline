@@ -172,16 +172,16 @@
         <div id="repo-pulled" class="pulled" hidden>
           <span class="pulled-label">Pulled:</span>
           <span id="repo-pulled-list" role="group" aria-label="Repositories pulled this session"></span>
-          <button id="repo-export" type="button" aria-expanded="false" aria-controls="repo-export-box" title="Save these repositories to a file (.ecomz.json), for eComm Trace when Bitbucket is down">Export…</button>
+          <button id="repo-export" type="button" aria-expanded="false" aria-controls="repo-export-box" title="Save each repository to an Excel file: one sheet per list, and the code, also for eComm Trace when Bitbucket is down">Export…</button>
         </div>
         <div id="repo-export-box" class="export-box" hidden>
-          <p id="export-what" class="note"></p>
+          <div id="export-what" class="note"></div>
           <label id="export-all-label" class="check"><input id="export-all" type="checkbox" checked> <span id="export-all-text"></span></label>
           <div class="actions">
             <button id="export-go" type="button">Download</button>
             <span id="export-status" role="status"></span>
           </div>
-          <p class="note">The file holds the code of these repositories: keep it as safe as a checkout of them, never in a public place.</p>
+          <p class="note">Your browser may ask once to allow several downloads. The files hold the code of these repositories: keep them as safe as a checkout, never in a public place.</p>
         </div>
       </form>
       <!-- After a Pull: one sub-tab each for Folders, Endpoints, Routes, Components and Template (only the chosen one shows) -->
@@ -406,11 +406,11 @@
       </div>
       <div class="card">
         <div class="card-title">Offline copy <span id="offline-state" class="state">none loaded</span></div>
-        <p class="note">For when Bitbucket is down: load a file saved with Repository › Export (.ecomz.json). eComm Trace and Repository then read these repositories from it. It is kept until the page is reloaded.</p>
+        <p class="note">For when Bitbucket is down: load the Excel files saved with Repository › Export (one per repository; select several at once). eComm Trace and Repository then read these repositories from it. It is kept until the page is reloaded.</p>
         <div class="actions offline-actions">
           <label class="file-button">
-            <input id="offline-file" type="file" accept=".json,application/json">
-            <span title="Load an offline copy (.ecomz.json)">Load</span>
+            <input id="offline-file" type="file" accept=".xlsx,.json" multiple>
+            <span title="Load the Excel files exported from Repository › Export (several at once: a repository and its base)">Load</span>
           </label>
           <label class="check"><input id="offline-only" type="checkbox" disabled> Work offline (never ask Bitbucket)</label>
           <button id="offline-forget" type="button" hidden>Forget</button>

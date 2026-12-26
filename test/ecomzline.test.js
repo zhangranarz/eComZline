@@ -2247,3 +2247,37 @@ test('offline copy: file lists, folder listings and the file name', () => {
   assert.equal(Off.fileName([{ repo: 'a' }, { repo: 'b' }], at), 'eComZline-2-repositories-20261226-0905.ecomz.json');
   assert.ok(Off.CODE_FILE.test('A.java') && Off.CODE_FILE.test('x.vm') && !Off.CODE_FILE.test('logo.png'));
 });
+
+test('excel: writeXlsx and readSheets round-trip, with a hidden sheet and long cells cut at the limit', async () => {
+  const XL = require('../public/shared/excel');
+  const bytes = await XL.writeXlsx([
+    { name: 'Routes: all [x]', rows: [['Route Id', 'Line'], ['a & <b> "c"', 12], ['two\nlines', ''], ['x'.repeat(40000)]] },
+    { name: 'data', rows: [['{"k":1}']], header: false, hidden: true },
+  ]);
+  const sheets = await XL.readSheets(bytes);
+  assert.deepEqual(sheets.map(s => [s.name, s.hidden]), [['Routes  all  x', false], ['data', true]]);
+  assert.deepEqual(sheets[0].rows.slice(0, 3), [['Route Id', 'Line'], ['a & <b> "c"', '12'], ['two\nlines']]);
+  assert.equal(sheets[0].rows[3][0].length, XL.MAX_CELL);
+  assert.deepEqual(await XL.readXlsx(bytes), sheets[0].rows);
+});
+
+test('offline copy: one repository as a workbook, loaded back', async () => {
+  const XL = require('../public/shared/excel');
+  const Off = require('../public/shared/offline');
+  const long = 'y'.repeat(65000);
+  const sheets = Off.workbook({ bitbucket: 'https://bb.example', tables: [{ name: 'Routes', about: 'routes', rows: [['Route Id'], ['r1'], ['r2']] }],
+    repo: { project: 'PAY', repo: 'pay-api', folder: '', base: 'PAY/core', pulled: '2026-12-26T01:00:00.000Z', files: ['A.java', 'big.xml', 'pom.xml'],
+      texts: new Map([['A.java', 'class A {}\n'], ['big.xml', long]]), lists: { ep: { project: 'PAY', repo: 'pay-api', rows: [{ path: '/x' }] } } } });
+  assert.deepEqual(sheets.map(s => s.name), ['Summary', 'Routes', 'Code', Off.DATA_SHEET]);
+  assert.ok(sheets[3].hidden);
+  assert.deepEqual(sheets[2].rows.map(r => r.slice(0, 3)), [['File path', 'Part', 'Lines'], ['A.java', '', 2], ['big.xml', '1 of 3', 1], ['big.xml', '2 of 3', ''], ['big.xml', '3 of 3', '']]);
+  assert.ok(sheets[0].rows.some(r => r[0] === 'Routes' && r[1] === 2));
+  const copy = Off.parse(Off.fromSheets(await XL.readSheets(await XL.writeXlsx(sheets))));
+  const r = copy.repos[0];
+  assert.equal(copy.bitbucket, 'https://bb.example');
+  assert.deepEqual([r.project, r.repo, r.base, r.files], ['PAY', 'pay-api', 'PAY/core', ['A.java', 'big.xml', 'pom.xml']]);
+  assert.equal(r.texts.get('big.xml'), long);
+  assert.equal(r.texts.get('A.java'), 'class A {}\n');
+  assert.deepEqual(r.lists.ep.rows, [{ path: '/x' }]);
+  assert.throws(() => Off.fromSheets([{ name: 'Sheet1', rows: [] }]), /not an eComZline export/);
+});

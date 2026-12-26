@@ -616,6 +616,8 @@ function loadPickList(list, fromNewFile = false) {
   refreshAll();
 }
 
+// Rows (header first) as tab-separated text, which pastes into Excel.
+const tsv = table => table.map(cols => cols.join('\t')).join('\n');
 function saveFile(name, text, type) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type }));
@@ -981,14 +983,25 @@ function unreadCode(list) {
   }
   return out;
 }
+// The repositories ticked in the Export box (all at first).
+const exportOff = new Set();
+const exportChosen = () => exportScans().filter(s => !exportOff.has(s));
 function drawExportBox() {
-  const list = exportScans();
+  const all = exportScans();
+  const list = exportChosen();
   const n = unreadCode(list).length;
-  $('export-what').textContent = list.length ? `${list.length} repositor${list.length === 1 ? 'y' : 'ies'}: ${list.map(s => `${s.project}/${scanName(s)}`).join(', ')}.` : 'Nothing pulled from this Bitbucket URL yet.';
+  $('export-what').innerHTML = all.length ? 'One Excel file per repository ticked: ' + all.map((s, i) => `<label class="check"><input type="checkbox" data-export="${i}"${exportOff.has(s) ? '' : ' checked'}> ${esc(`${s.project}/${scanName(s)}`)} <span class="subtab-count">${s.files.length}</span></label>`).join(' ')
+    : 'Nothing pulled from this Bitbucket URL yet.';
   $('export-all-label').hidden = !n;
   $('export-all-text').textContent = `Also read the ${n} code file${n === 1 ? '' : 's'} not read yet (.java, .xml, .vm, .properties …), so eComm Trace can follow any class${n > 2000 ? '; this takes a while' : ''}`;
   $('export-go').disabled = !list.length;
 }
+$('export-what').addEventListener('change', e => {
+  const s = exportScans()[+e.target.dataset.export];
+  if (!s) return;
+  if (e.target.checked) exportOff.delete(s); else exportOff.add(s);
+  drawExportBox();
+});
 $('repo-export').addEventListener('click', () => {
   $('repo-export-box').hidden = !$('repo-export-box').hidden;
   $('repo-export').setAttribute('aria-expanded', String(!$('repo-export-box').hidden));
@@ -1018,7 +1031,7 @@ async function textsOf(s) {
 let exporting = null;
 $('export-go').addEventListener('click', async () => {
   if (exporting) { exporting.stop = true; return; }
-  const list = exportScans();
+  const list = exportChosen();
   if (!list.length) return;
   const job = exporting = { stop: false };
   const say = (text, bad = false) => { $('export-status').textContent = text; $('export-status').className = bad ? 'error' : ''; };
@@ -1037,18 +1050,26 @@ $('export-go').addEventListener('click', async () => {
       }));
       if (job.stop) { say('Stopped: nothing was exported (the files read are kept for the next Export).'); return; }
     }
-    say('Writing the file…');
-    const repos = await Promise.all(list.map(async s => ({
-      project: s.project, repo: s.repo, folder: s.folder, base: baseTexts()[baseKey(s)] || (s.copy ? s.copy.base : ''),
-      pulled: new Date(s.pulled).toISOString(), files: s.files, texts: await textsOf(s), lists: { ...(s.copy ? s.copy.lists : {}), ...listsOf(s) },
-    })));
-    const data = Off.build({ bitbucket: connection().baseUrl || offline.bitbucket, repos });
-    const text = JSON.stringify(data);
-    const name = Off.fileName(data.repositories);
-    saveFile(name, text, 'application/json');
-    const texts = data.repositories.reduce((n, r) => n + Object.keys(r.texts).length, 0);
-    const files = data.repositories.reduce((n, r) => n + r.files.length, 0);
-    say(`Exported ${name}: ${data.repositories.length} repositor${data.repositories.length === 1 ? 'y' : 'ies'}, ${files} files listed, ${texts} with their text, ${(text.length / 1048576).toFixed(1)} MB. Load it in Settings › Offline copy when Bitbucket is down.`);
+    // Each repository is shown in turn, so that its lists are made (from the files already read), and written as one Excel file.
+    const back = repoScan;
+    const done = [];
+    for (const s of list) {
+      if (job.stop) break;
+      say(`Writing ${s.project}/${scanName(s)}…`);
+      if (!s.family) await prepare(s);
+      await openScan(s);
+      await listsIdle();
+      const now = new Date();
+      const sheets = Off.workbook({ bitbucket: connection().baseUrl || offline.bitbucket, tables: repoTables(s), repo: {
+        project: s.project, repo: s.repo, folder: s.folder, base: baseTexts()[baseKey(s)] || (s.copy ? s.copy.base : ''),
+        pulled: new Date(s.pulled).toISOString(), files: s.files, texts: await textsOf(s), lists: { ...(s.copy ? s.copy.lists : {}), ...listsOf(s) } } }, now);
+      const bytes = await XL.writeXlsx(sheets, now);
+      const name = Off.fileName([{ repo: scanName(s).replace(/\//g, '-') }], now, '.xlsx');
+      saveFile(name, bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      done.push(`${name} (${bytes.length < 1048576 ? `${Math.max(1, Math.round(bytes.length / 1024))} KB` : `${(bytes.length / 1048576).toFixed(1)} MB`})`);
+    }
+    if (back && back !== repoScan) openScan(back);
+    say(`Exported ${done.join(', ')}${job.stop ? '; stopped before the others' : ''}. Each has the sheets Summary, Folders, Endpoints, API File, Controller, Routes, Beans, Processor, Util, Template and Code. Load them in Settings › Offline copy when Bitbucket is down.`);
   } catch (err) {
     say(`Export failed: ${err.message}`, true);
   } finally {
@@ -1056,6 +1077,25 @@ $('export-go').addEventListener('click', async () => {
     $('export-go').textContent = 'Download';
   }
 });
+// Until no list of the Repository tab is still reading.
+async function listsIdle() {
+  const busy = () => ['ep', 'af', 'cf', 'rm', 'pm', 'um', 'bm', 'tm'].some(p => /reading/.test($(p + '-state').textContent));
+  for (let i = 0; i < 6000 && busy(); i++) await new Promise(r => setTimeout(r, 100));
+}
+// The lists of the scan shown, as sheets for Export: as Copy gives them, but every row (no filter).
+function repoTables(scan) {
+  return [
+    { name: 'Folders', about: 'Every file, with its nature (Settings › File natures), the lists it is in, and Check', rows: folderTable(scan.files) },
+    { name: 'Endpoints', about: 'The HTTP mappings of the Endpoint files', rows: epTable(epRows) },
+    { name: 'API File', about: 'The methods of the API files', rows: apiFileList.table() },
+    { name: 'Controller', about: 'The methods of the Controller files, with their Command handler', rows: controllerFileList.table() },
+    { name: 'Routes', about: 'The Camel routes of the XML files', rows: rmTable() },
+    { name: 'Beans', about: 'The beans of the XML files and their classes', rows: bmTable() },
+    { name: 'Processor', about: 'The classes of the Processor list', rows: processorList.table() },
+    { name: 'Util', about: 'The classes of the Util list', rows: utilList.table() },
+    { name: 'Template', about: 'The Velocity and FreeMarker templates and the routes that use them', rows: tmTable() },
+  ];
+}
 
 // ---- The offline copy (Settings): files read from a file exported above instead of Bitbucket ----
 
@@ -1088,9 +1128,9 @@ function drawOffline() {
   const repos = [...offline.repos.values()];
   $('offline-only').disabled = !repos.length;
   $('offline-forget').hidden = !repos.length;
-  $('offline-state').textContent = repos.length ? `${offline.name}, exported ${new Date(offline.exported).toLocaleString()}` : 'none loaded';
+  $('offline-state').textContent = repos.length ? `${repos.length} repositor${repos.length === 1 ? 'y' : 'ies'} loaded` : 'none loaded';
   const names = { ep: 'Endpoint', rm: 'Routes', bm: 'Beans', af: 'API File', cf: 'Controller', pm: 'Processor', um: 'Util' };
-  $('offline-list').innerHTML = repos.map(r => `<li><b>${esc(r.project)}/${esc(r.repo)}</b>${r.base ? ` (base ${esc(r.base)})` : ''}: ${r.files.length} files, ${r.texts.size} with their text` +
+  $('offline-list').innerHTML = repos.map(r => `<li><b>${esc(r.project)}/${esc(r.repo)}</b>${r.base ? ` (base ${esc(r.base)})` : ''}: ${r.files.length} files, ${r.texts.size} with their text; from ${esc(r.source)}, exported ${esc(new Date(r.exported).toLocaleString())}` +
     `${Object.keys(r.lists).length ? `; lists: ${esc(Object.keys(r.lists).map(k => names[k] || k).join(', '))}` : ''}</li>`).join('');
   $('offline-use').textContent = !repos.length ? '' : offlineOnly() ? 'Everything is read from this copy; Bitbucket is not asked.'
     : 'Used for these repositories when there is no password or Bitbucket can\'t be reached; tick Work offline to use only it.';
@@ -1101,12 +1141,14 @@ function loadCopy(copy, name) {
     $('conn-url').value = copy.bitbucket;
     store.set('baseUrl', copy.bitbucket);
   }
-  Object.assign(offline, { bitbucket: copy.bitbucket, exported: copy.exported, name });
+  Object.assign(offline, { bitbucket: copy.bitbucket, exported: copy.exported, name: offline.repos.size && offline.name && offline.name !== name ? `${offline.name}, ${name}` : name });
   const conn = connection();
   const urls = [...new Set([copy.bitbucket, conn.baseUrl].filter(Boolean))];
   const bases = baseTexts();
   for (const r of copy.repos) {
     r.fileSet = new Set(r.files);
+    r.source = name;
+    r.exported = copy.exported;
     offline.repos.set(Off.key(r.project, r.repo), r);
     // Its lists, as if made here: Find Endpoint, the Route flow and the rest look them up.
     for (const url of urls) {
@@ -1125,7 +1167,7 @@ function loadCopy(copy, name) {
     const scan = { project: r.project, repo: r.repo, folder: r.folders.length === 1 ? r.folders[0] : '', files: r.files, cfg: { ...conn, project: r.project, repo: r.repo },
       open: new Set(), pulled: Date.parse(r.pulled) || Date.parse(copy.exported) || Date.now(), copy: r };
     const key = `${conn.baseUrl}|${Family.nameOf(scan)}`;
-    if (!scan.folder && !scans.has(key)) scans.set(key, scan);
+    if (!scan.folder && (!scans.has(key) || scans.get(key).copy)) scans.set(key, scan);
     remember(scan);
   }
   finders.clear();
@@ -1133,17 +1175,21 @@ function loadCopy(copy, name) {
   drawOffline();
 }
 $('offline-file').addEventListener('change', async e => {
-  const file = e.target.files[0];
+  const files = [...e.target.files];
   e.target.value = '';
-  if (!file) return;
+  if (!files.length) return;
   setOfflineStatus('Loading…');
-  try {
-    const copy = Off.parse(await file.text());
-    loadCopy(copy, file.name);
-    setOfflineStatus(`Loaded ${copy.repos.length} repositor${copy.repos.length === 1 ? 'y' : 'ies'}; they are also under Repository › Pulled.`);
-  } catch (err) {
-    setOfflineStatus(err.message, true);
+  const loaded = [], bad = [];
+  for (const file of files) {
+    try {
+      const copy = /\.xlsx$/i.test(file.name) ? Off.parse(Off.fromSheets(await XL.readSheets(await file.arrayBuffer()))) : Off.parse(await file.text());
+      loadCopy(copy, file.name);
+      loaded.push(...copy.repos.map(r => r.repo));
+    } catch (err) {
+      bad.push(`${file.name}: ${err.message}`);
+    }
   }
+  setOfflineStatus([loaded.length ? `Loaded ${loaded.join(', ')}; also under Repository › Pulled.` : '', ...bad].filter(Boolean).join(' '), bad.length > 0);
 });
 $('offline-only').addEventListener('change', drawOffline);
 $('offline-forget').addEventListener('click', () => {
@@ -1481,10 +1527,10 @@ function methodList(prefix, folders, columns, read) {
   el('folder').addEventListener('input', () => store.set(key, el('folder').value.trim()));
   el('folder').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); map(); } });
   mapButton(prefix, map);
+  const table = () => [['Class', 'API Method', 'Country', ...columns.flatMap(c => c.copy.map(x => x[0])), 'File', 'Line', 'File path', 'Repository'],
+      ...rows.map(r => [r.type, r.name, (Country.ofFolder(plainPath(r.file), countryCodes()) || {}).code || (countryCodes().size ? 'Regional' : ''), ...columns.flatMap(c => c.copy.map(x => x[1](r))), nameOf(r), r.line, folderOf(r), levelText(repoScan, r)])];
   el('copy').addEventListener('click', async () => {
-    const text = [['Class', 'API Method', 'Country', ...columns.flatMap(c => c.copy.map(x => x[0])), 'File', 'Line', 'File path', 'Repository'],
-      ...rows.map(r => [r.type, r.name, (Country.ofFolder(plainPath(r.file), countryCodes()) || {}).code || (countryCodes().size ? 'Regional' : ''), ...columns.flatMap(c => c.copy.map(x => x[1](r))), nameOf(r), r.line, folderOf(r), levelText(repoScan, r)])]
-      .map(cols => cols.join('\t')).join('\n');
+    const text = tsv(table());
     try {
       await navigator.clipboard.writeText(text);
       setRepoStatus(`${rows.length} methods copied (tab-separated, pastes into Excel).`);
@@ -1492,7 +1538,7 @@ function methodList(prefix, folders, columns, read) {
       setRepoStatus('Clipboard not available in this browser.', true);
     }
   });
-  return { map, draw };
+  return { map, draw, table };
 }
 
 const noValue = title => `<span class="none" title="${title}">—</span>`;
@@ -1789,9 +1835,10 @@ $('ep-table').addEventListener('click', e => {
   setStatus(`Endpoint ${r.cls}.${r.method}() and path ${r.path} filled in. Add the other files if needed, then Pull from Bitbucket.`);
 });
 
+// The Endpoint list as a table (header first): Copy and Export.
+const epTable = (rows = epRows) => [['HTTP', 'API path', 'Country', 'Endpoint', 'Request', 'Response', 'File', 'Line', 'File path', 'Class', 'Found by', 'Repository'], ...rows.map(r => [r.methods, r.path, epCountry(r) || (countryCodes().size ? 'Regional' : ''), r.method, r.types ? requestOf(r) : '', r.returns || '', r.file.split('/').pop(), r.line, plainPath(r.file).split('/').slice(0, -1).join('/'), r.cls, r.via, levelText(repoScan, r)])];
 $('ep-copy').addEventListener('click', async () => {
-  const text = [['HTTP', 'API path', 'Country', 'Endpoint', 'Request', 'Response', 'File', 'Line', 'File path', 'Class', 'Found by', 'Repository'], ...epShown().map(r => [r.methods, r.path, epCountry(r) || (countryCodes().size ? 'Regional' : ''), r.method, r.types ? requestOf(r) : '', r.returns || '', r.file.split('/').pop(), r.line, plainPath(r.file).split('/').slice(0, -1).join('/'), r.cls, r.via, levelText(repoScan, r)])]
-    .map(cols => cols.join('\t')).join('\n');
+  const text = tsv(epTable(epShown()));
   try {
     await navigator.clipboard.writeText(text);
     setRepoStatus(`${epShown().length} mapping${epShown().length === 1 ? '' : 's'} copied (tab-separated, pastes into Excel).`);
@@ -2029,10 +2076,11 @@ async function mapTemplates() {
   $('tm-note').hidden = !text;
 }
 
-$('tm-copy').addEventListener('click', async () => {
-  const text = [['Template file', 'Country', 'Service version', 'Used by route', 'Route file', 'Line', 'File path', 'Repository'],
+const tmTable = () => [['Template file', 'Country', 'Service version', 'Used by route', 'Route file', 'Line', 'File path', 'Repository'],
     ...tmRows.flatMap(r => (r.uses.length ? r.uses : [null]).map(u => [r.file ? templateFile(r) : `${r.resource} (not found)`, r.file ? fileCountries(r.file).join(', ') || (countryCodes().size ? 'Regional' : '') : '', (r.versions || []).map(v => v.value + (v.from ? ` (${v.from})` : '')).join(', ').replace(/\s+/g, ' '), u ? u.id : '', u ? plainPath(u.file) : '', u ? u.line : '',
-      plainPath(r.file).split('/').slice(0, -1).join('/'), r.file ? levelText(repoScan, r) : '']))].map(cols => cols.join('\t')).join('\n');
+      plainPath(r.file).split('/').slice(0, -1).join('/'), r.file ? levelText(repoScan, r) : '']))];
+$('tm-copy').addEventListener('click', async () => {
+  const text = tsv(tmTable());
   try {
     await navigator.clipboard.writeText(text);
     setRepoStatus(`${tmRows.length} templates copied (tab-separated, pastes into Excel).`);
@@ -2173,9 +2221,10 @@ function componentList(prefix, folders, oldFolders = '') {
     ].filter(Boolean).join(' '), failed.length > 0);
   }
 
+  self.table = () => [['Component', 'Default name', 'Annotation', 'Country', 'Class', 'Camel Processor', 'Java file', 'File path', 'Repository'],
+      ...self.rows.map(r => [r.component ? r.component.name : 'N/A', r.component && !r.component.explicit ? 'yes' : '', r.component ? r.component.annotation : '', (Country.ofFolder(plainPath(r.file), countryCodes()) || {}).code || (countryCodes().size ? 'Regional' : ''), r.fqcn, r.processor ? 'yes' : '', r.file.split('/').pop(), plainPath(r.file).split('/').slice(0, -1).join('/'), levelText(repoScan, r)])];
   $(prefix + '-copy').addEventListener('click', async () => {
-    const text = [['Component', 'Default name', 'Annotation', 'Country', 'Class', 'Camel Processor', 'Java file', 'File path', 'Repository'],
-      ...self.rows.map(r => [r.component ? r.component.name : 'N/A', r.component && !r.component.explicit ? 'yes' : '', r.component ? r.component.annotation : '', (Country.ofFolder(plainPath(r.file), countryCodes()) || {}).code || (countryCodes().size ? 'Regional' : ''), r.fqcn, r.processor ? 'yes' : '', r.file.split('/').pop(), plainPath(r.file).split('/').slice(0, -1).join('/'), levelText(repoScan, r)])].map(cols => cols.join('\t')).join('\n');
+    const text = tsv(self.table());
     try {
       await navigator.clipboard.writeText(text);
       setRepoStatus(`${self.rows.length} classes copied (tab-separated, pastes into Excel).`);
@@ -2314,9 +2363,10 @@ function drawBeanTable(scan, filesRead = bmFilesRead) {
   $('bm-note').hidden = !text;
 }
 
+const bmTable = () => [['Bean Id', 'Profile', 'Class', 'Class from', 'Java file', 'Found', 'Defined in', 'Line', 'Repository'],
+    ...bmRows.map(r => [r.id, r.profile, r.cls, r.via ? `${r.via} ${r.aliasOf || r.parent}` : '', r.java, r.how || r.found, plainPath(r.file), r.line, levelText(repoScan, r)])];
 $('bm-copy').addEventListener('click', async () => {
-  const text = [['Bean Id', 'Profile', 'Class', 'Class from', 'Java file', 'Found', 'Defined in', 'Line', 'Repository'],
-    ...bmRows.map(r => [r.id, r.profile, r.cls, r.via ? `${r.via} ${r.aliasOf || r.parent}` : '', r.java, r.how || r.found, plainPath(r.file), r.line, levelText(repoScan, r)])].map(cols => cols.join('\t')).join('\n');
+  const text = tsv(bmTable());
   try {
     await navigator.clipboard.writeText(text);
     setRepoStatus(`${bmRows.length} beans copied (tab-separated, pastes into Excel).`);
@@ -2325,8 +2375,9 @@ $('bm-copy').addEventListener('click', async () => {
   }
 });
 
+const rmTable = () => [['Route Id', 'From URI', 'Country', 'File', 'Line', 'File path', 'Repository'], ...rmRows.map(r => [r.id, r.froms.join(', '), fileCountries(r.file).join(', ') || (countryCodes().size ? 'Regional' : ''), r.file.split('/').pop(), r.line, plainPath(r.file).split('/').slice(0, -1).join('/'), levelText(repoScan, r)])];
 $('rm-copy').addEventListener('click', async () => {
-  const text = [['Route Id', 'From URI', 'Country', 'File', 'Line', 'File path', 'Repository'], ...rmRows.map(r => [r.id, r.froms.join(', '), fileCountries(r.file).join(', ') || (countryCodes().size ? 'Regional' : ''), r.file.split('/').pop(), r.line, plainPath(r.file).split('/').slice(0, -1).join('/'), levelText(repoScan, r)])].map(cols => cols.join('\t')).join('\n');
+  const text = tsv(rmTable());
   try {
     await navigator.clipboard.writeText(text);
     setRepoStatus(`${rmRows.length} routes copied (tab-separated, pastes into Excel).`);
@@ -2501,11 +2552,21 @@ $('repo-tree').addEventListener('click', e => {
 // The folder boxes change which lists pick a file.
 for (const id of ['ep-folder', 'af-folder', 'cf-folder', 'rm-folder', 'pm-folder', 'um-folder', 'tm-folder']) $(id).addEventListener('input', () => { if (repoScan && !$('repo-result').hidden) drawRepoTree(); });
 
+// The files as a table (header first), with their nature: Copy (those shown) and Export (all).
+function folderTable(paths) {
+  const scan = repoScan;
+  return [['File', 'Nature', 'In lists', 'Check', 'File path', 'Rule'],
+    ...[...paths].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })).map(p => {
+      const n = natureOfFile(scan, p);
+      const meant = missedBy(scan, p);
+      return [p.split('/').pop(), n ? n.name : 'Other', listsOfFile(scan, p).map(l => l.label).join(', '), meant ? `not in ${meant.map(l => l.label).join(' or ')}` : '', p.split('/').slice(0, -1).join('/'), n ? `${n.name}=${n.pattern}` : ''];
+    })];
+}
 // Copy: the files shown, with their nature.
 $('repo-copy').addEventListener('click', async () => {
   if (!repoScan) return;
-  const rows = [...repoScan.shown].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })).map(p => { const n = natureOfFile(repoScan, p); const meant = missedBy(repoScan, p); return [p.split('/').pop(), n ? n.name : 'Other', listsOfFile(repoScan, p).map(l => l.label).join(', '), meant ? `not in ${meant.map(l => l.label).join(' or ')}` : '', p.split('/').slice(0, -1).join('/'), n ? `${n.name}=${n.pattern}` : '']; });
-  const text = [['File', 'Nature', 'In lists', 'Check', 'File path', 'Rule'], ...rows].map(r => r.join('\t')).join('\n');
+  const rows = folderTable(repoScan.shown).slice(1);
+  const text = tsv(folderTable(repoScan.shown));
   try {
     await navigator.clipboard.writeText(text);
     setRepoStatus(`${rows.length} files copied (tab-separated, pastes into Excel).`);

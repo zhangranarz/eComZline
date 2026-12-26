@@ -160,22 +160,21 @@ This goes by names only. It does not read the versions in `pom.xml` or Gradle fi
 
 Every **Pull from Bitbucket** is kept while the page is open (at most 20, the newest first). They are listed under the button as **Pulled:** `spl-payments 8` `banking-api 51`, and a click shows that one again, with its Folders and lists. The files already read are not read again, so this needs no Bitbucket requests. Pull again to get the files fresh. Reloading the page forgets them: export them to keep them.
 
-**Export…** saves the pulled repositories of this Bitbucket URL to one file, `eComZline-banking-api-20261226-1030.ecomz.json` (or `-2-repositories-` for several). It is plain JSON:
+**Export…** saves each pulled repository of this Bitbucket URL as its own Excel file, `eComZline-banking-api-20261226-1030.xlsx`. Tick the repositories to export (all at first) and click **Download**; the browser may ask once to allow several downloads. Each file has one sheet per result, with a bold header row, filters and the header frozen:
 
-```json
-{ "format": "eComZline offline copy", "version": 1, "exported": "2026-12-26T10:30:00.000Z",
-  "bitbucket": "https://bitbucket.example.com",
-  "repositories": [ { "project": "PAY", "repo": "banking-api", "folders": [""], "base": "PAY/spl-core",
-      "pulled": "…", "files": ["src/main/…/PaymentEndpoint.java", "…"],
-      "texts": { "src/main/…/PaymentEndpoint.java": "package …" },
-      "lists": { "ep": {…}, "rm": {…}, "bm": {…}, "af": {…}, "cf": {…}, "pm": {…}, "um": {…} } } ] }
-```
+| Sheet | What it holds |
+|---|---|
+| Summary | Repository, folder pulled, base repository, Bitbucket URL, when pulled and exported, and a row per sheet with its row count |
+| Folders | Every file: File, Nature, In lists, Check, File path, Rule (as Folders › Copy, but all files) |
+| Endpoints, API File, Controller, Routes, Beans, Processor, Util, Template | The lists, with the columns of their **Copy** button, every row (no country filter) |
+| Code | The text of each file read: File path, Part, Lines, Text. A file longer than 30,000 characters takes several rows (Part *1 of 3* …), as an Excel cell holds at most 32,767 |
+| eComZline data (hidden) | What the page needs to load the file back: the list of all files and the lists as saved |
 
-- **files**: every file of the repository (or of the folder pulled); **texts**: the files read, with their text; **lists**: the Endpoint, Routes, Beans, API File, Controller, Processor and Util lists as made. A folder pulled and then the whole repository become one entry.
-- **Also read the N code files not read yet** (ticked): before writing, reads every `.java`, `.xml`, `.vm`, `.ftl`, `.properties`, `.yml`, `.json`, `.sql`, `.xsd`, `.wsdl` file the lists did not need (not those under `src/test`), so eComm Trace can follow any class offline. Untick it for a small file with only what the lists read; **Stop** stops the reading and exports nothing.
-- JSON was chosen because the page can write and read it without any library, it opens in any editor, and one file carries a whole family of repositories. It holds the code of these repositories: keep it as safe as a checkout of them. `*.ecomz.json` is in `.gitignore`.
+- **Also read the N code files not read yet** (ticked): before writing, reads every `.java`, `.xml`, `.vm`, `.ftl`, `.properties`, `.yml`, `.json`, `.sql`, `.xsd`, `.wsdl` file the lists did not need (not those under `src/test`), so eComm Trace can follow any class offline. Untick it for smaller files with only what the lists read; **Stop** stops the reading and exports nothing.
+- To make each file's lists, the repositories are shown in turn (from the files already read) and the one shown before comes back at the end.
+- The files hold the code of these repositories: keep them as safe as a checkout of them. `*.ecomz.json` (the earlier JSON form) is in `.gitignore`; do not commit the Excel files either (`*.xlsx` is ignored too).
 
-**Settings › Offline copy › Load** reads such a file (any number of times; a repository loaded again replaces the one before). Its repositories show under **Pulled** (tagged *offline*), its lists are used as if made here, its base repositories are set where none is, and an empty Bitbucket URL is filled in from it. The copy is kept until the page is reloaded or **Forget** is clicked. eComm Trace and Repository then read its repositories from it:
+**Settings › Offline copy › Load** reads these Excel files: select several at once, e.g. a repository and its base (an `.ecomz.json` file from an earlier version is read too). A repository loaded again replaces the one before. Its repositories show under **Pulled** (tagged *offline*), its lists are used as if made here, its base repositories are set where none is, and an empty Bitbucket URL is filled in from it. The copy is kept until the page is reloaded or **Forget** is clicked. eComm Trace and Repository then read its repositories from it:
 
 - **without a password**: from the copy (no login needed);
 - **with a password**: from Bitbucket, and from the copy when Bitbucket can't be reached;
