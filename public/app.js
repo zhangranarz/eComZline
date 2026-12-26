@@ -765,7 +765,7 @@ repoBox.$('path').placeholder = 'optional: a folder, e.g. src/main';
 let repoScan = null;  // { project, repo, folder, files: [paths], cfg }
 const MAX_REPO_FILES = 50000;
 
-// The status line, under the Pull button and at the top of the Pulled tab (only the one in the tab shown is seen).
+// The status line, under the Pull button and at the top of the Results tab (only the one in the tab shown is seen).
 function setRepoStatus(text, isError = false) {
   for (const id of ['repo-status', 'pulled-status']) {
     $(id).textContent = text;
@@ -774,7 +774,7 @@ function setRepoStatus(text, isError = false) {
   $('pulled-status').hidden = !text;
 }
 
-// ---- The Repository tab's own tabs: Pull from, Pulled ----
+// ---- The Repository tab's own tabs: Source (pull) and Results (pulled) ----
 const REPO_TABS = ['pull', 'pulled'];
 function showRepoTab(name, focus = false) {
   if (!REPO_TABS.includes(name)) name = 'pull';
@@ -1219,7 +1219,7 @@ $('offline-file').addEventListener('change', async e => {
       bad.push(`${file.name}: ${err.message}`);
     }
   }
-  setOfflineStatus([loaded.length ? `Loaded ${loaded.join(', ')}; also under Repository › Pulled.` : '', ...bad].filter(Boolean).join(' '), bad.length > 0);
+  setOfflineStatus([loaded.length ? `Loaded ${loaded.join(', ')}; also under Repository › Results.` : '', ...bad].filter(Boolean).join(' '), bad.length > 0);
 });
 $('offline-only').addEventListener('change', drawOffline);
 $('offline-forget').addEventListener('click', () => {
