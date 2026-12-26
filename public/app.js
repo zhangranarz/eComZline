@@ -34,9 +34,9 @@ const store = {
 const CONN_FIELDS = { baseUrl: 'conn-url', user: 'conn-user' };
 for (const [k, id] of Object.entries(CONN_FIELDS)) $(id).value = store.get(k);
 
-// ---- Tabs: "eComm" (pull and match files) and "Settings" (Bitbucket login, Excel list) ----
+// ---- Tabs: "Repository" (lists of a repository), "eComm" (pull and match files) and "Settings" (Bitbucket login, Excel list) ----
 
-const TABS = ['api', 'repo', 'settings'];
+const TABS = ['repo', 'api', 'settings'];  // in the order shown
 
 function showTab(name, focusTab = false) {
   for (const t of TABS) {
