@@ -153,6 +153,12 @@
     </section>
 
     <section id="panel-repo" class="panel" role="tabpanel" aria-labelledby="tab-repo" hidden>
+      <!-- Two tabs: "Pull from" (which repository) and "Pulled" (the repositories pulled this session and their results) -->
+      <div id="repo-tabs" class="subtabs repo-tabs" role="tablist" aria-label="Repository">
+        <button type="button" class="subtab" role="tab" id="rtab-pull" data-rtab="pull" aria-controls="repo-pull" aria-selected="true">Pull from</button>
+        <button type="button" class="subtab" role="tab" id="rtab-pulled" data-rtab="pulled" aria-controls="repo-pulled-tab" aria-selected="false" tabindex="-1">Pulled <span class="subtab-count" id="rtab-pulled-count" hidden></span></button>
+      </div>
+      <div id="repo-pull" class="repo-tab" data-rtab="pull" role="tabpanel" aria-labelledby="rtab-pull">
       <form id="repo-form" class="card">
         <!-- URL / Project / Repository (and an optional Path to scan only part of it), built from #part-template -->
         <div id="repo-box"></div>
@@ -168,7 +174,13 @@
           <button id="repo-go" type="submit">Pull from Bitbucket</button>
           <span id="repo-status" role="status"></span>
         </div>
-        <!-- Every repository pulled this session: a click shows it again; Export writes them to an offline copy -->
+      </form>
+      </div>
+      <div id="repo-pulled-tab" class="repo-tab" data-rtab="pulled" role="tabpanel" aria-labelledby="rtab-pulled" hidden>
+      <div class="card">
+        <p id="repo-none" class="note">Nothing pulled yet: pick a repository under <button type="button" class="link" data-rtab="pull">Pull from</button> and click Pull from Bitbucket.</p>
+        <p id="pulled-status" role="status" hidden></p>
+        <!-- Every repository pulled this session: a click shows it again; Export writes them to Excel files -->
         <div id="repo-pulled" class="pulled" hidden>
           <span class="pulled-label">Pulled:</span>
           <span id="repo-pulled-list" role="group" aria-label="Repositories pulled this session"></span>
@@ -183,7 +195,7 @@
           </div>
           <p class="note">Your browser may ask once to allow several downloads. The files hold the code of these repositories: keep them as safe as a checkout, never in a public place.</p>
         </div>
-      </form>
+      </div>
       <!-- After a Pull: one sub-tab each for Folders, Endpoints, Routes, Components and Template (only the chosen one shows) -->
       <div id="repo-subs" hidden>
         <div id="repo-subtabs" class="subtabs" role="tablist" aria-label="Repository results">
@@ -358,6 +370,7 @@
           </div>
         </div>
       </section>
+      </div>
       </div>
     </section>
 

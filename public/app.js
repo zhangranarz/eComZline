@@ -765,10 +765,36 @@ repoBox.$('path').placeholder = 'optional: a folder, e.g. src/main';
 let repoScan = null;  // { project, repo, folder, files: [paths], cfg }
 const MAX_REPO_FILES = 50000;
 
+// The status line, under the Pull button and at the top of the Pulled tab (only the one in the tab shown is seen).
 function setRepoStatus(text, isError = false) {
-  $('repo-status').textContent = text;
-  $('repo-status').className = isError ? 'error' : '';
+  for (const id of ['repo-status', 'pulled-status']) {
+    $(id).textContent = text;
+    $(id).className = isError ? 'error' : '';
+  }
+  $('pulled-status').hidden = !text;
 }
+
+// ---- The Repository tab's own tabs: Pull from, Pulled ----
+const REPO_TABS = ['pull', 'pulled'];
+function showRepoTab(name, focus = false) {
+  if (!REPO_TABS.includes(name)) name = 'pull';
+  for (const k of REPO_TABS) {
+    $('rtab-' + k).setAttribute('aria-selected', String(k === name));
+    $('rtab-' + k).tabIndex = k === name ? 0 : -1;
+  }
+  for (const el of document.querySelectorAll('#panel-repo .repo-tab')) el.hidden = el.dataset.rtab !== name;
+  if (focus) $('rtab-' + name).focus();
+}
+$('panel-repo').addEventListener('click', e => {
+  const b = e.target.closest('[data-rtab]:not(.repo-tab)');
+  if (b) showRepoTab(b.dataset.rtab, b.matches('.subtab'));
+});
+$('repo-tabs').addEventListener('keydown', e => {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  e.preventDefault();
+  const now = REPO_TABS.findIndex(k => $('rtab-' + k).getAttribute('aria-selected') === 'true');
+  showRepoTab(REPO_TABS[(now + 1) % REPO_TABS.length], true);
+});
 
 // A GET to Bitbucket through the local server. Too many requests (429) or busy (503): waits, longer each
 // time, and asks again; the other requests wait along.
@@ -924,6 +950,7 @@ async function prepare(scan, conn = connection()) {
 function openScan(scan) {
   repoScan = scan;
   familyFinders.clear();
+  showRepoTab('pulled');
   $('repo-subs').hidden = false;
   showRepoSub(store.get('repoSub') || 'folders');
   drawRepoTree();
@@ -949,6 +976,9 @@ function remember(scan) {
 }
 function drawPulled() {
   $('repo-pulled').hidden = !pulled.length;
+  $('repo-none').hidden = pulled.length > 0;
+  $('rtab-pulled-count').textContent = pulled.length;
+  $('rtab-pulled-count').hidden = !pulled.length;
   $('repo-pulled-list').innerHTML = pulled.map((s, i) => {
     const when = s.copy ? `from the offline copy ${offline.name}` : `pulled at ${new Date(s.pulled).toLocaleTimeString()}`;
     return `<button type="button" class="pulled-chip" data-pulled="${i}" aria-pressed="${s === repoScan}" title="${esc(`${s.project}/${scanName(s)}: ${s.files.length} files, ${when}. Click to show it again.`)}">${esc(scanName(s))} <span class="subtab-count">${s.files.length}</span>${s.copy ? ' <span class="rf-tag">offline</span>' : ''}</button>`;

@@ -348,3 +348,9 @@ pre { margin: 0; overflow: auto; max-height: 75vh; background: var(--code-bg); f
 .export-box label.check[hidden] { display: none; }
 .export-box label.check span { display: inline; font-weight: 400; margin: 0; }
 .export-box label.check input, .offline-actions label.check input { width: auto; margin: 0; }
+/* Repository: its own tabs (Pull from, Pulled) above the cards */
+.repo-tabs { margin: 0 0 12px; }
+.repo-tabs .subtab { font-size: 15px; }
+#pulled-status { margin: 0 0 8px; }
+#repo-none { margin: 0; }
+#repo-pulled-tab .pulled { margin-top: 0; }
