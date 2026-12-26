@@ -2092,7 +2092,41 @@ function repoTreeOf(paths, base) {
 
 // Folders start hidden (as in Route flow); Expand all / Hide all, and a filter that shows only the
 // files whose name or path contains the text, with their folders expanded.
-let natureFilter = null;  // the nature shown in Folders ('' for Other), null for all
+let natureFilter = null;  // the nature shown in Folders ('' for Other, CHECK for the files to check), null for all
+const CHECK = '\u0001check';
+// The lists of the Repository tab that pick files by folder, with the natures (Settings › File natures) whose files
+// they are meant to have. map: reads the list again.
+const repoLists = () => [
+  { key: 'ep', label: 'Endpoint File', box: 'ep-folder', folders: EP_FOLDERS, ext: '.java', natures: ['Endpoint', 'Controller'], map: () => mapEndpoints() },
+  { key: 'af', label: 'API File', box: 'af-folder', folders: 'api/*Api.java', ext: '.java', natures: ['API'], map: () => apiFileList.map() },
+  { key: 'cf', label: 'Controller', box: 'cf-folder', folders: 'api/*ApiController.java', ext: '.java', natures: ['Controller'], map: () => controllerFileList.map() },
+  { key: 'rm', label: 'Routes', box: 'rm-folder', folders: RM_FOLDERS, ext: '.xml', natures: ['Route', 'Spring beans'], map: () => mapRoutes() },
+  { key: 'pm', label: 'Processor', box: 'pm-folder', folders: 'processor, processors', ext: '.java', natures: ['Processor', 'Util'], map: () => processorList.map() },
+  { key: 'um', label: 'Util', box: 'um-folder', folders: 'util, utils', ext: '.java', natures: ['Util', 'Processor'], map: () => utilList.map() },
+  { key: 'tm', label: 'Template', box: 'tm-folder', folders: TM_FOLDERS, ext: TM_FILES, natures: ['Template'], map: () => mapTemplates() },
+];
+// The lists a file is in, by the folder boxes as they are now (test files only when the scan is of a test folder).
+const listsOfFile = (scan, path) => {
+  const boxes = repoLists().map(l => $(l.box).value.trim() || l.folders);
+  const sign = JSON.stringify(boxes);
+  if (!scan.inLists || scan.inLists.sign !== sign) {
+    const isTest = Loc.isTestFile(scan.folder + '/');
+    const files = isTest ? scan.files : scan.files.filter(p => !Loc.isTestFile(p));
+    scan.inLists = { sign, sets: repoLists().map((l, i) => ({ list: l, files: new Set(Loc.filesInFolders(files, folderNames(boxes[i]), l.ext)) })) };
+  }
+  return scan.inLists.sets.filter(s => s.files.has(path)).map(s => s.list);
+};
+// A file to check: its name says it is for a list (by its nature) that does not pick it, e.g. remittance/FeeProcessor.java.
+// The lists it is meant for, or null.
+const missedBy = (scan, path) => {
+  const n = natureOfFile(scan, path);
+  if (!n) return null;
+  const meant = repoLists().filter(l => l.natures.includes(n.name));
+  const inLists = listsOfFile(scan, path).map(l => l.key);
+  if (!meant.length || meant.some(l => inLists.includes(l.key))) return null;
+  // Its own list first: a Util is offered the Util list, a Controller the Controller list.
+  return [...meant.filter(l => l.natures[0] === n.name), ...meant.filter(l => l.natures[0] !== n.name)];
+};
 const natureOfFile = (scan, path) => {
   if (!scan.natures || scan.natures.rules !== store.get('natures')) {
     const rules = natureRules();
@@ -2103,12 +2137,14 @@ const natureOfFile = (scan, path) => {
 function drawNatureFilter(scan, matching) {
   const counts = new Map();
   for (const p of matching) { const n = (natureOfFile(scan, p) || {}).name || ''; counts.set(n, (counts.get(n) || 0) + 1); }
-  if (natureFilter != null && !counts.has(natureFilter)) natureFilter = null;
+  const toCheck = matching.filter(p => missedBy(scan, p)).length;
+  if (natureFilter != null && !counts.has(natureFilter) && !(natureFilter === CHECK && toCheck)) natureFilter = null;
   const order = natureRules().map(r => r.name);
   const keys = [...counts.keys()].sort((a, b) => (a ? order.indexOf(a) : 1e9) - (b ? order.indexOf(b) : 1e9));
-  const button = (key, label, title) => `<button type="button" data-nature="${key == null ? '\u0000' : esc(key)}" aria-pressed="${natureFilter === key}" title="${esc(title)}">${esc(label)}</button>`;
+  const button = (key, label, title, cls = '') => `<button type="button"${cls ? ` class="${cls}"` : ''} data-nature="${key == null ? '\u0000' : esc(key)}" aria-pressed="${natureFilter === key}" title="${esc(title)}">${esc(label)}</button>`;
   $('repo-nature').innerHTML = `<span>Nature:</span>${button(null, `All ${matching.length}`, 'Every file')}` +
-    keys.map(k => button(k, `${k || 'Other'} ${counts.get(k)}`, k ? `By the rules in Settings › File natures: ${natureRules().find(r => r.name === k).patterns.map(p => p.text).join(', ')}` : 'No rule in Settings › File natures fits these')).join('');
+    keys.map(k => button(k, `${k || 'Other'} ${counts.get(k)}`, k ? `By the rules in Settings › File natures: ${natureRules().find(r => r.name === k).patterns.map(p => p.text).join(', ')}` : 'No rule in Settings › File natures fits these')).join('') +
+    (toCheck ? button(CHECK, `Check ${toCheck}`, 'Named like the files of a list of this tab (by its nature), but not in that list: its folder is not in the list\'s folder box', 'nature-check') : '');
   $('repo-nature').hidden = !matching.length;
 }
 $('repo-nature').addEventListener('click', e => {
@@ -2125,7 +2161,7 @@ function drawRepoTree() {
   const text = $('repo-filter').value.trim().toLowerCase();
   const matching = text ? scan.files.filter(p => p.toLowerCase().includes(text)) : scan.files;
   drawNatureFilter(scan, matching);
-  const shown = natureFilter == null ? matching : matching.filter(p => ((natureOfFile(scan, p) || {}).name || '') === natureFilter);
+  const shown = natureFilter == null ? matching : natureFilter === CHECK ? matching.filter(p => missedBy(scan, p)) : matching.filter(p => ((natureOfFile(scan, p) || {}).name || '') === natureFilter);
   scan.shown = shown;
   const tree = repoTreeOf(shown, scan.folder);
   const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
@@ -2143,7 +2179,13 @@ function drawRepoTree() {
       const href = link(f.path);
       const n = natureOfFile(scan, f.path);
       const tag = n ? ` <span class="nature" title="${esc(`By the rule ${n.name}=${n.pattern} (Settings › File natures)`)}">${esc(n.name)}</span>` : '';
-      return `<li class="repo-file">${href ? `<a href="${esc(href)}" target="_blank" rel="noopener" title="${esc(f.path)}">${esc(f.name)}</a>` : esc(f.name)}${tag}</li>`;
+      // The lists that pick it; a file that its name says is for a list it is not in: what to add to that list's box.
+      const lists = listsOfFile(scan, f.path).map(l => `<span class="in-list" title="${esc(`Picked by Repository › ${l.label} (its folder box)`)}">${esc(l.label)} list</span>`).join('');
+      const meant = missedBy(scan, f.path);
+      const entry = meant && addEntry(f.path, n);
+      const check = meant ? ` <span class="in-list missed" title="${esc(`Named like a ${n.name}, but not in the ${meant.map(l => l.label).join(' or ')} list: its folder is not in that list's folder box`)}">not in ${esc(meant.map(l => l.label).join(' or '))} list</span>` +
+        (entry ? ` <button type="button" class="link add-to-list" data-list="${meant[0].key}" data-entry="${esc(entry)}" title="${esc(`Adds ${entry} to the folder box of ${meant[0].label} and reads that list again`)}">+ ${esc(meant[0].label)}: ${esc(entry)}</button>` : '') : '';
+      return `<li class="repo-file">${href ? `<a href="${esc(href)}" target="_blank" rel="noopener" title="${esc(f.path)}">${esc(f.name)}</a>` : esc(f.name)}${tag}${lists}${check}</li>`;
     });
     return dirs.join('') + files.join('');
   };
@@ -2173,11 +2215,34 @@ for (const [id, open] of [['repo-expand', true], ['repo-hide', false]]) {
     }
   });
 }
+// What to add to a list's folder box for a file it missed: its folder (a version or impl folder counts for the one
+// above) with the pattern of its nature when that is a file name: remittance/*Processor.java.
+function addEntry(path, nature) {
+  const folders = path.split('/').slice(0, -1);
+  while (folders.length > 1 && /^(v?\d[\d._]*|impl)$/i.test(folders[folders.length - 1])) folders.pop();
+  const folder = folders.pop();
+  if (!folder) return '';
+  return nature.pattern.includes('/') ? folder : `${folder}/${nature.pattern}`;
+}
+$('repo-tree').addEventListener('click', e => {
+  const b = e.target.closest('button.add-to-list');
+  if (!b || !repoScan) return;
+  const list = repoLists().find(l => l.key === b.dataset.list);
+  const box = $(list.box);
+  box.value = [...folderNames(box.value.trim() || list.folders), b.dataset.entry].join(', ');
+  box.dispatchEvent(new Event('input'));
+  setRepoStatus(`${b.dataset.entry} added to the folders of ${list.label}; reading that list again.`);
+  list.map();
+  drawRepoTree();
+});
+// The folder boxes change which lists pick a file.
+for (const id of ['ep-folder', 'af-folder', 'cf-folder', 'rm-folder', 'pm-folder', 'um-folder', 'tm-folder']) $(id).addEventListener('input', () => { if (repoScan && !$('repo-result').hidden) drawRepoTree(); });
+
 // Copy: the files shown, with their nature.
 $('repo-copy').addEventListener('click', async () => {
   if (!repoScan) return;
-  const rows = [...repoScan.shown].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })).map(p => { const n = natureOfFile(repoScan, p); return [p.split('/').pop(), n ? n.name : 'Other', p.split('/').slice(0, -1).join('/'), n ? `${n.name}=${n.pattern}` : '']; });
-  const text = [['File', 'Nature', 'File path', 'Rule'], ...rows].map(r => r.join('\t')).join('\n');
+  const rows = [...repoScan.shown].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })).map(p => { const n = natureOfFile(repoScan, p); const meant = missedBy(repoScan, p); return [p.split('/').pop(), n ? n.name : 'Other', listsOfFile(repoScan, p).map(l => l.label).join(', '), meant ? `not in ${meant.map(l => l.label).join(' or ')}` : '', p.split('/').slice(0, -1).join('/'), n ? `${n.name}=${n.pattern}` : '']; });
+  const text = [['File', 'Nature', 'In lists', 'Check', 'File path', 'Rule'], ...rows].map(r => r.join('\t')).join('\n');
   try {
     await navigator.clipboard.writeText(text);
     setRepoStatus(`${rows.length} files copied (tab-separated, pastes into Excel).`);
