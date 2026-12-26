@@ -34,7 +34,7 @@ const store = {
 const CONN_FIELDS = { baseUrl: 'conn-url', user: 'conn-user' };
 for (const [k, id] of Object.entries(CONN_FIELDS)) $(id).value = store.get(k);
 
-// ---- Tabs: "Repository" (lists of a repository), "eComm" (pull and match files) and "Settings" (Bitbucket login, Excel list) ----
+// ---- Tabs: "Repository" (lists of a repository), "eComm Trace" (pull and match files) and "Settings" (Bitbucket login, Excel list) ----
 
 const TABS = ['repo', 'api', 'settings'];  // in the order shown
 
@@ -55,7 +55,7 @@ $('tab-api').parentElement.addEventListener('keydown', e => {
   const now = TABS.findIndex(t => $('tab-' + t).getAttribute('aria-selected') === 'true');
   showTab(TABS[(now + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length], true);
 });
-// Links such as "Open Settings" in the eComm tab.
+// Links such as "Open Settings" in the eComm Trace tab.
 document.addEventListener('click', e => {
   const link = e.target.closest('[data-tab]');
   if (link) showTab(link.dataset.tab);
@@ -81,7 +81,7 @@ function updateState() {
   else if (!c.baseUrl || !c.user || !c.password) { el.textContent = 'not logged in'; el.className = 'state'; }
   else { el.textContent = 'not checked yet'; el.className = 'state'; }
 
-  // One-line summary of the Settings at the top of the eComm tab.
+  // One-line summary of the Settings at the top of the eComm Trace tab.
   const settingsLink = label => ` <button type="button" class="link" data-tab="settings">${label}</button>`;
   if (!c.baseUrl) {
     $('login-summary').innerHTML = '<span class="warn">No Bitbucket server set yet.</span>' + settingsLink('Open Settings');
@@ -984,7 +984,7 @@ function mapButton(prefix, map) {
 const listNote = {
   incomplete: (all, list, stopped) => (stopped != null ? `Stopped after ${stopped} of ${list.length} files: this list is not complete.`
     : all.length > list.length ? `Only the first ${list.length} of ${all.length} files were read; use fewer folder names, or scan a folder with Path.` : ''),
-  unsaved: saved => (saved ? '' : 'Too big to save in this browser: the eComm tab can use it until the page is reloaded.'),
+  unsaved: saved => (saved ? '' : 'Too big to save in this browser: the eComm Trace tab can use it until the page is reloaded.'),
   failed: failed => (failed.length ? `Not read: ${failed.slice(0, 10).join('; ')}${failed.length > 10 ? `; and ${failed.length - 10} more` : ''}` : ''),
 };
 let epRows = [];
@@ -1062,7 +1062,7 @@ async function mapEndpoints() {
   const saved = saveEpIndex(scan, folder, own);
   note([
     baseMissing(scan, baseIndexes),
-    saved ? 'Saved as the Endpoint index: Find Endpoint in the eComm tab searches it.' : listNote.unsaved(false),
+    saved ? 'Saved as the Endpoint index: Find Endpoint in the eComm Trace tab searches it.' : listNote.unsaved(false),
     listNote.incomplete(all, list, stopped),
     noMapping ? `${noMapping} file${noMapping === 1 ? ' has' : 's have'} no Spring or JAX-RS mapping.` : '',
     unknown ? `${unknown} path${unknown === 1 ? ' has' : 's have'} a \${…} part: a constant that is not in the scanned files, or a setting filled in when the application runs.` : '',
@@ -1112,7 +1112,7 @@ function drawEndpointTable(scan) {
       <td>${!r.types ? notSaved : r.returns ? `<code>${esc(r.returns)}</code>` : noValue('No return type found')}</td>
       <td><a href="${esc(r.browse)}${cloud ? '#lines-' : '#'}${r.line}" target="_blank" rel="noopener" title="${esc(plainPath(r.file))}">${esc(r.file.split('/').pop())}:${r.line}</a></td>
       <td><code class="file-path">${esc(plainPath(r.file).split('/').slice(0, -1).join('/')) || '/'}</code></td>
-      <td><button type="button" class="ep-trace" data-row="${i}" title="Fill in the eComm tab with this Endpoint and path">Trace</button></td>
+      <td><button type="button" class="ep-trace" data-row="${i}" title="Fill in the eComm Trace tab with this Endpoint and path">Trace</button></td>
     </tr>`)).join('');
   $('ep-table').hidden = !epRows.length;
   $('ep-copy').hidden = !epRows.length;
@@ -1186,7 +1186,7 @@ function methodList(prefix, folders, columns, read) {
     el('state').className = 'state' + (rows.length ? ' ok' : '');
     const empty = [...found.values()].filter(list => !list.length).length;
     el('note').textContent = files.length ? [
-      !rows.length ? '' : saved ? 'Saved: Find Endpoint in the eComm tab fills the APIController box from it.' : listNote.unsaved(false),
+      !rows.length ? '' : saved ? 'Saved: Find Endpoint in the eComm Trace tab fills the APIController box from it.' : listNote.unsaved(false),
       empty ? `${empty} file${empty === 1 ? ' declares' : 's declare'} no method.` : '',
       listNote.incomplete(files, toRead, stopped), listNote.failed(failed),
     ].filter(Boolean).join(' ') : `No Java file fits ${quoteNames(entries)} here. Change the folder or file name (separate several with commas) and click Find files.`;
@@ -1239,7 +1239,7 @@ const controllerFileList = methodList('cf', 'api/*ApiController.java', [
 ], (file, text, mapper) => mapper.controllerMethods(file));
 
 // ---- The Endpoint index: the Endpoint File list, remembered in this browser per Bitbucket URL and
-// repository, so Find Endpoint (eComm tab) can look up an API without scanning again ----
+// repository, so Find Endpoint (eComm Trace tab) can look up an API without scanning again ----
 
 const EP_INDEX = 'epIndex:';
 const epIndexKey = (baseUrl, project, repo) => `${EP_INDEX}${baseUrl.trim().replace(/\/+$/, '').toLowerCase()}|${project}/${repo}`;
@@ -1471,7 +1471,7 @@ function clearFilled(withEndpoint) {
   store.remove('filled');
 }
 
-// The eComm tab's Endpoint box filled in with a file of a repository.
+// The eComm Trace tab's Endpoint box filled in with a file of a repository.
 // top: the repository being traced, when the file is in its base.
 function fillEndpointBox(project, repo, file, top = null) {
   if (top && familyOf(top).length > 1) store.set('topRepo', JSON.stringify({ project: top.project, repo: top.repo }));
@@ -1490,7 +1490,7 @@ function fillEndpointBox(project, repo, file, top = null) {
   rememberFilled(box, box.files);
 }
 
-// Trace: the eComm tab's Endpoint box and API filled in from a row, ready to pull.
+// Trace: the eComm Trace tab's Endpoint box and API filled in from a row, ready to pull.
 $('ep-table').addEventListener('click', e => {
   const b = e.target.closest('.ep-trace');
   if (!b || !repoScan) return;
@@ -1612,7 +1612,7 @@ async function mapRoutes() {
   const saved = saveRmIndex(scan, folder, ownRoutes, values);
   note([
     baseMissing(scan, baseIndexes),
-    saved && beansSaved ? 'Saved as the Routes index: Find Endpoint in the eComm tab fills the Route box from it.' : listNote.unsaved(false),
+    saved && beansSaved ? 'Saved as the Routes index: Find Endpoint in the eComm Trace tab fills the Route box from it.' : listNote.unsaved(false),
     listNote.incomplete(all, list, stopped),
     noRoute ? `${noRoute} file${noRoute === 1 ? ' has' : 's have'} no <route>.` : '',
     tests ? `${tests} test file${tests === 1 ? '' : 's'} (src/test) left out.` : '',
@@ -2124,7 +2124,7 @@ $('repo-filter').addEventListener('input', () => {
   repoFilterTimer = setTimeout(() => { if (repoScan) drawRepoTree(); }, 150);
 });
 
-// ---- Find Endpoint (eComm tab): the API looked up in the Endpoint indexes of this Bitbucket URL ----
+// ---- Find Endpoint (eComm Trace tab): the API looked up in the Endpoint indexes of this Bitbucket URL ----
 
 let findMatches = [];
 
@@ -3074,7 +3074,7 @@ function render(results, apiPath, handlers = {}) {
   select(0);
 }
 
-// ---- eComm results in sub-tabs: Process (Diagram, Flow), Route (Flow, File, Processor, Template),
+// ---- eComm Trace results in sub-tabs: Process (Diagram, Flow), Route (Flow, File, Processor, Template),
 // Endpoint, APIController (API, Controller, Command). The choices are remembered in this browser. ----
 
 const EC_SUBS = { process: ['diagram', 'flow'], route: ['routeflow', 'routefile', 'processor', 'template'], endpoint: ['endpoint'], apictl: ['api', 'controller', 'command'] };

@@ -1554,7 +1554,7 @@ test('demo: constants and mappings on an interface', async () => {
   ]);
   assert.strictEqual(read.length, 4);  // only the files that are referred to
 
-  // The eComm tab finds them in the pulled file with the index's rows, and not without.
+  // The eComm Trace tab finds them in the pulled file with the index's rows, and not without.
   const names = (file, api, rows2) => traceFlows({ endpoint: project[j + file], apiPath: api, endpointRows: rows2.filter(r => r.file === j + file) }).rows.map(r => `${r.match} ${r.methods} ${r.endpoint.name}`);
   assert.deepStrictEqual(names('endpoint/CardEndpoint.java', '/spl/cards/77/block', raw), ['suffix POST blockCard']);
   assert.deepStrictEqual(names('rest/StatementResource.java', '/statements/1/email', raw), ['exact POST emailStatement']);
