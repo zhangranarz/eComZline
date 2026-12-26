@@ -184,8 +184,10 @@
             <input id="repo-filter" type="search" placeholder="Filter file names" aria-label="Filter file names" autocomplete="off">
             <button id="repo-expand" type="button">Expand all</button>
             <button id="repo-hide" type="button">Hide all</button>
+            <button id="repo-copy" type="button" hidden>Copy</button>
           </span>
         </div>
+        <div id="repo-nature" class="country-filter" role="group" aria-label="Show the files of a nature" hidden></div>
         <div id="repo-tree" class="repo-tree"></div>
       </section>
       <section id="eps-result" class="card repo-sub" data-sub="endpoints" role="tabpanel" aria-labelledby="sub-endpoints">
@@ -387,6 +389,15 @@
         </label>
         <p id="countries-note" class="note"></p>
       </div>
+      <div class="card">
+        <div class="card-title">File natures</div>
+        <label>
+          <span>What a file is, by its name: one rule a line, the first that fits wins</span>
+          <textarea id="natures" rows="12" spellcheck="false" autocomplete="off" aria-describedby="natures-note"></textarea>
+        </label>
+        <p id="natures-note" class="note"></p>
+        <button id="natures-reset" type="button">Restore the usual rules</button>
+      </div>
     </section>
   </main>
 
@@ -454,6 +465,7 @@
   <script src="shared/location.js"></script>
   <script src="shared/country.js"></script>
   <script src="shared/family.js"></script>
+  <script src="shared/natures.js"></script>
   <script src="shared/template.js"></script>
   <script src="shared/excel.js"></script>
   <script src="shared/java.js"></script>

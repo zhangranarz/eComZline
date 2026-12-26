@@ -10,6 +10,7 @@ const Mappings = window.eComZMappings;
 const Family = window.eComZFamily;
 const Country = window.eComZCountry;
 const Template = window.eComZTemplate;
+const Natures = window.eComZNatures;
 const Logic = window.eComZLogic;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -524,6 +525,26 @@ $('countries').addEventListener('input', () => {
   utilList.draw();
   drawTemplates();
 });
+
+// ---- Settings › File natures: what a file is by its name (shared/natures.js), shown in Repository › Folders ----
+
+const natureRules = () => Natures.parseRules(store.get('natures')).rules;
+function showNatures() {
+  const { rules, bad } = Natures.parseRules($('natures').value);
+  $('natures-note').textContent = `${rules.length} nature${rules.length === 1 ? '' : 's'}: ${rules.map(r => r.name).join(', ')}. ` +
+    (bad.length ? `Not a rule, left out: ${bad.join(' · ')}. ` : '') +
+    'Write Nature=pattern, pattern: *Processor.java is a file name (* for any characters), routes/*.xml an .xml file anywhere under a folder routes. Upper or lower case does not matter. A file that no rule fits is Other. Empty: the usual rules.';
+}
+$('natures').value = store.get('natures') || Natures.DEFAULT;
+showNatures();
+const saveNatures = () => {
+  const text = $('natures').value.trim();
+  store.set('natures', text === Natures.DEFAULT ? '' : text);
+  showNatures();
+  if (repoScan) drawRepoTree();
+};
+$('natures').addEventListener('input', saveNatures);
+$('natures-reset').addEventListener('click', () => { $('natures').value = Natures.DEFAULT; saveNatures(); });
 
 const parts = [
   new Part('endpoint', 'Endpoint', [{ key: 'endpoint', title: 'File', label: 'Endpoint', placeholder: 'CustomerPortfolioEndpoint' }]),
@@ -2071,10 +2092,41 @@ function repoTreeOf(paths, base) {
 
 // Folders start hidden (as in Route flow); Expand all / Hide all, and a filter that shows only the
 // files whose name or path contains the text, with their folders expanded.
+let natureFilter = null;  // the nature shown in Folders ('' for Other), null for all
+const natureOfFile = (scan, path) => {
+  if (!scan.natures || scan.natures.rules !== store.get('natures')) {
+    const rules = natureRules();
+    scan.natures = { rules: store.get('natures'), of: new Map(scan.files.map(p => [p, Natures.natureOf(p, rules)])) };
+  }
+  return scan.natures.of.get(path);
+};
+function drawNatureFilter(scan, matching) {
+  const counts = new Map();
+  for (const p of matching) { const n = (natureOfFile(scan, p) || {}).name || ''; counts.set(n, (counts.get(n) || 0) + 1); }
+  if (natureFilter != null && !counts.has(natureFilter)) natureFilter = null;
+  const order = natureRules().map(r => r.name);
+  const keys = [...counts.keys()].sort((a, b) => (a ? order.indexOf(a) : 1e9) - (b ? order.indexOf(b) : 1e9));
+  const button = (key, label, title) => `<button type="button" data-nature="${key == null ? '\u0000' : esc(key)}" aria-pressed="${natureFilter === key}" title="${esc(title)}">${esc(label)}</button>`;
+  $('repo-nature').innerHTML = `<span>Nature:</span>${button(null, `All ${matching.length}`, 'Every file')}` +
+    keys.map(k => button(k, `${k || 'Other'} ${counts.get(k)}`, k ? `By the rules in Settings › File natures: ${natureRules().find(r => r.name === k).patterns.map(p => p.text).join(', ')}` : 'No rule in Settings › File natures fits these')).join('');
+  $('repo-nature').hidden = !matching.length;
+}
+$('repo-nature').addEventListener('click', e => {
+  const b = e.target.closest('button[data-nature]');
+  if (!b || !repoScan) return;
+  natureFilter = b.dataset.nature === '\u0000' ? null : b.dataset.nature;
+  drawRepoTree();
+  const again = [...$('repo-nature').querySelectorAll('button')].find(x => x.getAttribute('aria-pressed') === 'true');
+  if (again) again.focus();
+});
+
 function drawRepoTree() {
   const scan = repoScan;
   const text = $('repo-filter').value.trim().toLowerCase();
-  const shown = text ? scan.files.filter(p => p.toLowerCase().includes(text)) : scan.files;
+  const matching = text ? scan.files.filter(p => p.toLowerCase().includes(text)) : scan.files;
+  drawNatureFilter(scan, matching);
+  const shown = natureFilter == null ? matching : matching.filter(p => ((natureOfFile(scan, p) || {}).name || '') === natureFilter);
+  scan.shown = shown;
   const tree = repoTreeOf(shown, scan.folder);
   const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
   const link = path => {
@@ -2083,13 +2135,15 @@ function drawRepoTree() {
   const draw = (node, prefix) => {
     const dirs = [...node.dirs.entries()].sort((a, b) => byName(a[0], b[0])).map(([name, child]) => {
       const key = prefix ? `${prefix}/${name}` : name;
-      const open = text || scan.open.has(key);
+      const open = text || natureFilter != null || scan.open.has(key);
       return `<li><details class="repo-dir" data-key="${esc(key)}"${open ? ' open' : ''}><summary><span class="repo-name">${esc(name)}/</span>` +
         ` <span class="repo-count">${child.count} file${child.count === 1 ? '' : 's'}</span></summary><ul>${draw(child, key)}</ul></details></li>`;
     });
     const files = node.files.sort((a, b) => byName(a.name, b.name)).map(f => {
       const href = link(f.path);
-      return `<li class="repo-file">${href ? `<a href="${esc(href)}" target="_blank" rel="noopener" title="${esc(f.path)}">${esc(f.name)}</a>` : esc(f.name)}</li>`;
+      const n = natureOfFile(scan, f.path);
+      const tag = n ? ` <span class="nature" title="${esc(`By the rule ${n.name}=${n.pattern} (Settings › File natures)`)}">${esc(n.name)}</span>` : '';
+      return `<li class="repo-file">${href ? `<a href="${esc(href)}" target="_blank" rel="noopener" title="${esc(f.path)}">${esc(f.name)}</a>` : esc(f.name)}${tag}</li>`;
     });
     return dirs.join('') + files.join('');
   };
@@ -2097,8 +2151,9 @@ function drawRepoTree() {
   $('repo-tree').innerHTML = shown.length
     ? `<div class="repo-root">${esc(top)}/</div><ul>${draw(tree, '')}</ul>`
     : `<p class="note">${text ? `No file name or path contains “${esc(text)}”.` : 'No files in this folder.'}</p>`;
+  $('repo-copy').hidden = !shown.length;
   const folders = $('repo-tree').querySelectorAll('details.repo-dir').length;
-  $('repo-state').textContent = text
+  $('repo-state').textContent = text || natureFilter != null
     ? `${shown.length} of ${scan.files.length} files match`
     : `${scan.files.length} file${scan.files.length === 1 ? '' : 's'}, ${folders} folder${folders === 1 ? '' : 's'}`;
 }
@@ -2118,6 +2173,18 @@ for (const [id, open] of [['repo-expand', true], ['repo-hide', false]]) {
     }
   });
 }
+// Copy: the files shown, with their nature.
+$('repo-copy').addEventListener('click', async () => {
+  if (!repoScan) return;
+  const rows = [...repoScan.shown].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })).map(p => { const n = natureOfFile(repoScan, p); return [p.split('/').pop(), n ? n.name : 'Other', p.split('/').slice(0, -1).join('/'), n ? `${n.name}=${n.pattern}` : '']; });
+  const text = [['File', 'Nature', 'File path', 'Rule'], ...rows].map(r => r.join('\t')).join('\n');
+  try {
+    await navigator.clipboard.writeText(text);
+    setRepoStatus(`${rows.length} files copied (tab-separated, pastes into Excel).`);
+  } catch {
+    setRepoStatus('Clipboard not available in this browser.', true);
+  }
+});
 let repoFilterTimer = null;
 $('repo-filter').addEventListener('input', () => {
   clearTimeout(repoFilterTimer);

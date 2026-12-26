@@ -1199,6 +1199,23 @@ test('Processor Logic: conditions, else, switch, loops, catches and calls', () =
   assert.deepStrictEqual(l.rules.map(r => [r.line, r.full]), [[5, 'For each of x.items(), if i.isBad() → throws B: "b"']]);
 });
 
+test('File natures: by name and folders, the first rule that fits, rules the user writes', () => {
+  const N = require('../public/shared/natures');
+  const { rules } = N.parseRules('');
+  const of = p => (N.natureOf(p, rules) || { name: 'Other' }).name;
+  assert.deepStrictEqual([
+    'src/main/java/com/a/processor/PaymentFeeProcessor.java', 'src/main/java/com/a/GetPaymentValidator.java', 'src/test/java/com/a/PaymentFeeProcessor.java',
+    'src/main/java/com/a/PaymentValidatorTest.java', 'src/main/java/com/a/api/PaymentApiController.java', 'src/main/java/com/a/api/PaymentApi.java',
+    'src/main/resources/routes/base/payment-routes.xml', 'src/main/resources/spring/refund-beans.xml', 'src/main/resources/templates/a.vm',
+    'src/main/resources/application-dev.yml', 'pom.xml', 'src/main/java/com/a/PaymentDAO.java', 'README.md', 'src/main/resources/logback.xml',
+  ].map(of), ['Processor', 'Validator', 'Test', 'Test', 'Controller', 'API', 'Route', 'Spring beans', 'Template', 'Application config', 'Build', 'Data access', 'Other', 'Other']);
+  const mine = N.parseRules('# ours\nOrchestrator = *Orchestrator.java, flow/*.java\nnot a rule\nProcessor=*Proc.java\nprocessor=*Step.java');
+  assert.deepStrictEqual([mine.rules.map(r => `${r.name}:${r.patterns.map(p => p.text).join('|')}`), mine.bad], [['Orchestrator:*Orchestrator.java|flow/*.java', 'Processor:*Proc.java|*Step.java'], ['not a rule']]);
+  assert.deepStrictEqual(N.natureOf('src/main/java/x/flow/deep/A.java', mine.rules), { name: 'Orchestrator', pattern: 'flow/*.java' });
+  assert.strictEqual(N.natureOf('src/main/java/x/workflow/A.java', mine.rules), null);  // a whole folder name
+  assert.strictEqual(N.natureOf('a/PayStep.java', mine.rules).name, 'Processor');
+});
+
 test('Processor Logic: the method the route names, else process()', () => {
   const src = `/** Handles the payment steps. */
 public class PayProcessor extends BaseProcessor {
