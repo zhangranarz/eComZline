@@ -1065,6 +1065,7 @@ function openScan(scan) {
   drawPulled();
   const lists = Promise.all([mapEndpoints(), apiFileList.map(), controllerFileList.map(), mapRoutes(), processorList.map(), utilList.map()]);
   suggestFolders();
+  drawOutside();
   return lists;
 }
 
@@ -2316,6 +2317,7 @@ function componentList(prefix, folders, oldFolders = '') {
       const found = await mapper.componentsOf(file);
       if (run !== current || !found) return;
       filesRead++;
+      noteProcessor(scan, file, found);
       const browse = browseUrlOf(scan, file);
       for (const c of found) self.rows.push({ ...c, level: 0, browse });
     });
@@ -2360,6 +2362,8 @@ function componentList(prefix, folders, oldFolders = '') {
       tests ? `${tests} test file${tests === 1 ? '' : 's'} (src/test) left out.` : '',
       listNote.failed(failed),
     ].filter(Boolean).join(' '), failed.length > 0);
+    // What was read changes the natures in Folders, and what is left for Find in other folders.
+    if (repoScan === scan) { drawOutside(); drawRepoTree(); }
   }
 
   self.table = () => [['Component', 'Default name', 'Annotation', 'Country', 'Class', 'Camel Processor', 'Java file', 'File path', 'Repository'],
@@ -2378,6 +2382,95 @@ function componentList(prefix, folders, oldFolders = '') {
 }
 const processorList = componentList('pm', 'processor, processors', 'processor');
 const utilList = componentList('um', 'util, utils');
+
+// ---- Camel Processors by their code: scan.isProc, file -> the class that implements Camel's Processor, or ''
+// (read, and none does). Filled by the Processor and Util lists and by Find in other folders. ----
+function noteProcessor(scan, file, found) {
+  if (Family.locate(file, scan).repo !== scan.repo || file.startsWith('@base/')) return;
+  const p = found.find(c => c.processor && !c.abstract) || found.find(c => c.processor);
+  scan.isProc = scan.isProc || new Map();
+  scan.isProc.set(file, p ? (p.pkg ? `${p.pkg}.${p.cls}` : p.cls) : '');
+  // An abstract one (a base class of Processors) is not a bean of its own: not offered for the list.
+  scan.abstractProc = scan.abstractProc || new Set();
+  if (p && p.abstract) scan.abstractProc.add(file); else scan.abstractProc.delete(file);
+}
+// The .java files of the scan in neither the Processor nor the Util list, not read yet (test files only
+// when the scan is of a test folder).
+function outsideFiles(scan) {
+  const isTest = Loc.isTestFile(scan.folder + '/');
+  return scan.files.filter(p => p.toLowerCase().endsWith('.java') && (isTest || !Loc.isTestFile(p)) &&
+    !(scan.isProc && scan.isProc.has(p)) && !listsOfFile(scan, p).some(l => l.key === 'pm' || l.key === 'um'));
+}
+// Camel Processors in neither list: [{ file, cls, entry }], entry what to add to the Processor folder box.
+function outsideProcessors(scan) {
+  return [...(scan.isProc || new Map())].filter(([file, cls]) => cls && !(scan.abstractProc && scan.abstractProc.has(file)) && scan.files.includes(file) && !listsOfFile(scan, file).some(l => l.key === 'pm' || l.key === 'um'))
+    .map(([file, cls]) => ({ file, cls, entry: fileEntry(file) })).sort((a, b) => a.entry.localeCompare(b.entry));
+}
+// folder/File.java, the folder above a version or impl folder: remittance/FeeHandler.java.
+function fileEntry(path) {
+  const folders = path.split('/').slice(0, -1);
+  while (folders.length > 1 && /^(v?\d[\d._]*|impl)$/i.test(folders[folders.length - 1])) folders.pop();
+  const folder = folders.pop();
+  return folder ? `${folder}/${path.split('/').pop()}` : path.split('/').pop();
+}
+let outsideRun = 0;
+function drawOutside() {
+  const scan = repoScan;
+  if (!scan) { $('po-box').hidden = true; return; }
+  if (reading.get('po-go')) return;  // its state line says how far it is
+  const left = outsideFiles(scan);
+  const found = outsideProcessors(scan);
+  const others = scan.outsideRead || 0;
+  $('po-go').hidden = !left.length;
+  $('po-go').textContent = others ? `Read the ${left.length} other${left.length === 1 ? '' : 's'}` : 'Find in other folders';
+  $('po-text').textContent = found.length
+    ? `${found.length} Camel Processor${found.length === 1 ? ' is' : 's are'} in other folders, not in this list nor in Util. Add:`
+    : others && !left.length ? `No Camel Processor in the ${others} other Java file${others === 1 ? '' : 's'}.${scan.outsideNote ? ' ' + scan.outsideNote : ''}`
+    : `Camel Processors can be in other folders too, under any name (e.g. a …Handler that implements Processor): ${left.length} other Java file${left.length === 1 ? '' : 's'} not read yet.`;
+  $('po-found').innerHTML = !found.length ? '' : ' ' + found.map(x => `<button type="button" data-entry="${esc(x.entry)}" title="${esc(`${x.cls} implements Camel's Processor. Adds ${x.entry} to the folders above and reads the list again`)}">+ ${esc(x.entry)}</button>`).join('') +
+    (found.length > 1 ? `<button type="button" data-entry="${esc(found.map(x => x.entry).join(', '))}" title="Adds all of them">+ all</button>` : '') +
+    (left.length && others ? ` (${left.length} other file${left.length === 1 ? '' : 's'} not read yet)` : '') + (scan.outsideNote ? ` ${esc(scan.outsideNote)}` : '');
+  $('po-box').hidden = !left.length && !found.length && !others;
+}
+async function findOutside() {
+  const scan = repoScan;
+  if (!scan) return;
+  const run = ++outsideRun;
+  const all = outsideFiles(scan);
+  const list = all.slice(0, MAX_LIST_FILES);
+  const conn = connection();
+  const failed = [];
+  const mapper = Mappings.createMapper({
+    files: scan.names,
+    read: async file => {
+      if (run !== outsideRun) return null;
+      const res = await readNamed(scan, file, conn);
+      if (res.error) failed.push(`${file.split('/').pop()}: ${res.error}`);
+      return res.error ? null : res.content;
+    },
+  });
+  $('po-found').innerHTML = '';
+  $('po-text').textContent = 'Looking for Camel Processors in the other Java files:';
+  const stopped = await readList('po', list, () => run === outsideRun, failed, async file => {
+    const found = await mapper.componentsOf(file);
+    if (run !== outsideRun || !found) return;
+    noteProcessor(scan, file, found);
+    scan.outsideRead = (scan.outsideRead || 0) + 1;
+  });
+  if (run !== outsideRun) return;
+  $('po-state').textContent = '';
+  scan.outsideNote = [listNote.incomplete(all, list, stopped), listNote.failed(failed)].filter(Boolean).join(' ');
+  if (repoScan === scan) { drawOutside(); drawRepoTree(); }
+}
+mapButton('po', findOutside);
+$('po-found').addEventListener('click', e => {
+  const b = e.target.closest('button[data-entry]');
+  if (!b || !repoScan) return;
+  $('pm-folder').value = [...folderNames($('pm-folder').value.trim() || 'processor, processors'), ...folderNames(b.dataset.entry)].join(', ');
+  store.set('pmFolder', $('pm-folder').value);
+  setRepoStatus(`${b.dataset.entry} added to the folders of Processor; reading that list again.`);
+  processorList.map();
+});
 
 // Under Util: the folders with …Processor.java and …Util(s).java files that are in neither list, known
 // from the file names alone. A click adds the folder to Util and reads it.
@@ -2575,7 +2668,7 @@ const listsOfFile = (scan, path) => {
 // The lists it is meant for, or null.
 const missedBy = (scan, path) => {
   const n = natureOfFile(scan, path);
-  if (!n) return null;
+  if (!n || (scan.abstractProc && scan.abstractProc.has(path))) return null;  // an abstract base of Processors is no bean
   const meant = repoLists().filter(l => l.natures.includes(n.name));
   const inLists = listsOfFile(scan, path).map(l => l.key);
   if (!meant.length || meant.some(l => inLists.includes(l.key))) return null;
@@ -2587,8 +2680,15 @@ const natureOfFile = (scan, path) => {
     const rules = natureRules();
     scan.natures = { rules: store.get('natures'), of: new Map(scan.files.map(p => [p, Natures.natureOf(p, rules)])) };
   }
-  return scan.natures.of.get(path);
+  const n = scan.natures.of.get(path);
+  // Read by a list: a class that implements Camel's Processor makes it a Processor, whatever its name
+  // (byCode, with the name's nature as was); one named so whose classes do not is marked notCamel.
+  const cls = scan.isProc && scan.isProc.get(path);
+  if (cls) return n && n.name === PROCESSOR ? { ...n, camel: cls } : { name: PROCESSOR, pattern: '', camel: cls, byCode: true, was: n };
+  if (cls === '' && n && n.name === PROCESSOR) return { ...n, notCamel: true };
+  return n;
 };
+const PROCESSOR = 'Processor';
 function drawNatureFilter(scan, matching) {
   const counts = new Map();
   for (const p of matching) { const n = (natureOfFile(scan, p) || {}).name || ''; counts.set(n, (counts.get(n) || 0) + 1); }
@@ -2598,7 +2698,7 @@ function drawNatureFilter(scan, matching) {
   const keys = [...counts.keys()].sort((a, b) => (a ? order.indexOf(a) : 1e9) - (b ? order.indexOf(b) : 1e9));
   const button = (key, label, title, cls = '') => `<button type="button"${cls ? ` class="${cls}"` : ''} data-nature="${key == null ? '\u0000' : esc(key)}" aria-pressed="${natureFilter === key}" title="${esc(title)}">${esc(label)}</button>`;
   $('repo-nature').innerHTML = `<span>Nature:</span>${button(null, `All ${matching.length}`, 'Every file')}` +
-    keys.map(k => button(k, `${k || 'Other'} ${counts.get(k)}`, k ? `By the rules in Settings › File natures: ${natureRules().find(r => r.name === k).patterns.map(p => p.text).join(', ')}` : 'No rule in Settings › File natures fits these')).join('') +
+    keys.map(k => { const rule = natureRules().find(r => r.name === k); return button(k, `${k || 'Other'} ${counts.get(k)}`, !k ? 'No rule in Settings › File natures fits these' : k === PROCESSOR && scan.isProc && scan.isProc.size ? `By the rules in Settings › File natures${rule ? `: ${rule.patterns.map(p => p.text).join(', ')}` : ''}, and every class read that implements Camel's Processor` : `By the rules in Settings › File natures${rule ? `: ${rule.patterns.map(p => p.text).join(', ')}` : ''}`); }).join('') +
     (toCheck ? button(CHECK, `Check ${toCheck}`, 'Named like the files of a list of this tab (by its nature), but not in that list: its folder is not in the list\'s folder box', 'nature-check') : '');
   $('repo-nature').hidden = !matching.length;
 }
@@ -2633,7 +2733,11 @@ function drawRepoTree() {
     const files = node.files.sort((a, b) => byName(a.name, b.name)).map(f => {
       const href = link(f.path);
       const n = natureOfFile(scan, f.path);
-      const tag = n ? ` <span class="nature" title="${esc(`By the rule ${n.name}=${n.pattern} (Settings › File natures)`)}">${esc(n.name)}</span>` : '';
+      const tag = !n ? '' : n.byCode
+        ? ` <span class="nature by-code" title="${esc(`By its code: ${n.camel} implements Camel's Processor${n.was ? ` (by its name it would be ${n.was.name})` : ''}`)}">${esc(n.name)} · by code</span>`
+        : ` <span class="nature" title="${esc(`By the rule ${n.name}=${n.pattern} (Settings › File natures)${n.camel ? `; ${n.camel} implements Camel's Processor` : ''}`)}">${esc(n.name)}</span>` +
+          (n.camel && scan.abstractProc && scan.abstractProc.has(f.path) ? ' <span class="in-list" title="An abstract class that implements Camel\'s Processor: the Processors that extend it are the beans">abstract</span>' : '') +
+          (n.notCamel ? ' <span class="in-list not-camel" title="Named like a Processor, but none of its classes implements Camel\'s Processor (read by the Processor or Util list). It may still be called as a bean (bean:x?method=…).">not a Camel Processor</span>' : '');
       // The lists that pick it; a file that its name says is for a list it is not in: what to add to that list's box.
       const lists = listsOfFile(scan, f.path).map(l => `<span class="in-list" title="${esc(`Picked by Repository › ${l.label} (its folder box)`)}">${esc(l.label)} list</span>`).join('');
       const meant = missedBy(scan, f.path);
@@ -2673,6 +2777,7 @@ for (const [id, open] of [['repo-expand', true], ['repo-hide', false]]) {
 // What to add to a list's folder box for a file it missed: its folder (a version or impl folder counts for the one
 // above) with the pattern of its nature when that is a file name: remittance/*Processor.java.
 function addEntry(path, nature) {
+  if (nature.byCode) return fileEntry(path);
   const folders = path.split('/').slice(0, -1);
   while (folders.length > 1 && /^(v?\d[\d._]*|impl)$/i.test(folders[folders.length - 1])) folders.pop();
   const folder = folders.pop();
@@ -2700,7 +2805,8 @@ function folderTable(paths) {
     ...[...paths].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })).map(p => {
       const n = natureOfFile(scan, p);
       const meant = missedBy(scan, p);
-      return [p.split('/').pop(), n ? n.name : 'Other', listsOfFile(scan, p).map(l => l.label).join(', '), meant ? `not in ${meant.map(l => l.label).join(' or ')}` : '', p.split('/').slice(0, -1).join('/'), n ? `${n.name}=${n.pattern}` : ''];
+      const rule = !n ? '' : n.byCode ? `by code: ${n.camel} implements Camel's Processor` : `${n.name}=${n.pattern}${n.camel ? '; Camel Processor by code' : n.notCamel ? '; not a Camel Processor' : ''}`;
+      return [p.split('/').pop(), n ? n.name : 'Other', listsOfFile(scan, p).map(l => l.label).join(', '), meant ? `not in ${meant.map(l => l.label).join(' or ')}` : '', p.split('/').slice(0, -1).join('/'), rule];
     })];
 }
 // Copy: the files shown, with their nature.

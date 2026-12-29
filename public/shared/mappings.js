@@ -299,7 +299,7 @@ function createMapper({ files, read }) {
     for (const type of types) {
       const processor = type.kind !== 'interface' && await isProcessor({ file, type });
       if (type !== main && !type.component && !processor) continue;
-      rows.push({ pkg: file.pkg, cls: type.qualified, kind: type.kind, line: type.line, component: type.component, processor, file: path });
+      rows.push({ pkg: file.pkg, cls: type.qualified, kind: type.kind, line: type.line, component: type.component, processor, ...(type.abstract ? { abstract: true } : {}), file: path });
     }
     return rows;
   }

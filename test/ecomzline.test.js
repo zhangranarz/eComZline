@@ -1480,6 +1480,13 @@ test('Processor list: package, class, component and Camel Processor of the demo 
     'com.base.processor.v3 KYCCheck KYCCheck (default) @Service Processor',  // through BaseProcessor
     'com.base.processor.v3 NotifyProcessor notifyCustomer Processor',        // name in a constant
   ]);
+  // Outside the processor folders (Find in other folders): a Handler that is a Processor through BaseProcessor,
+  // and BaseProcessor itself, abstract.
+  const outside = await componentsIn(project, ['src/main/java/com/base/service/AuditTrailHandler.java', 'src/main/java/com/base/BaseProcessor.java']);
+  assert.deepStrictEqual(outside.map(r => `${componentRow(r)}${r.abstract ? ' abstract' : ''}`), [
+    'com.base.service AuditTrailHandler auditTrail Processor',
+    'com.base BaseProcessor - Processor abstract',
+  ]);
 });
 
 test('components: names, annotations, several classes in a file, Processor through parents', async () => {
