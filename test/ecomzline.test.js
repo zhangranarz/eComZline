@@ -1820,6 +1820,25 @@ test('a repository and its base: names, family, files together, what overrides w
   assert.deepStrictEqual(rows.map(r => [r.overridden, r.overrides]), [[false, [1, 2]], [true, []], [false, []], [true, []]]);
   const eps = F.markOverrides([{ methods: 'GET', path: '/a/{id}', level: 0 }, { methods: 'GET, POST', path: '/a/{key}', level: 1 }, { methods: 'POST', path: '/b', level: 1 }], F.endpointKeys);
   assert.deepStrictEqual(eps.map(r => r.overridden), [false, true, false]);
+  assert.deepStrictEqual(rows.map(r => r.by), [undefined, 0, undefined, 0]);
+});
+
+test('several base repositories: lookup order, a shared base after all that extend it, circles', () => {
+  const F = require('../public/shared/family');
+  assert.deepStrictEqual(F.parseRepos(' core, CORE/common ,, a/b/c, core', 'P'), [{ project: 'P', repo: 'core' }, { project: 'CORE', repo: 'common' }]);
+  assert.deepStrictEqual(F.parseRepos('', 'P'), []);
+  const order = (bases, repo = 'pay') => F.familyOf({ project: 'P', repo }, r => F.parseRepos(bases[r.repo], 'P')).map(r => r.repo);
+  // Listed order wins; a base's own bases come before the next base listed.
+  assert.deepStrictEqual(order({ pay: 'core, common', core: 'lib' }), ['pay', 'core', 'lib', 'common']);
+  assert.deepStrictEqual(order({ pay: 'common, core', core: 'lib' }), ['pay', 'common', 'core', 'lib']);
+  // A diamond: lib, the base of both, comes after both.
+  assert.deepStrictEqual(order({ pay: 'core, common', core: 'lib', common: 'lib' }), ['pay', 'core', 'common', 'lib']);
+  // A circle and a repository listed as its own base end where they began; one base still works as before.
+  assert.deepStrictEqual(order({ pay: 'core, pay', core: 'pay, common' }), ['pay', 'core', 'common']);
+  assert.deepStrictEqual(F.familyOf({ project: 'P', repo: 'pay' }, () => ({ project: 'P', repo: 'core' })).map(r => r.repo), ['pay', 'core']);
+  // Siblings: the base listed first wins over the next one.
+  const rows = F.markOverrides([{ id: 'r', from: 'direct:a', level: 1 }, { id: 'r', from: 'direct:a', level: 2 }, { id: 'r', from: 'direct:a', level: 3 }], F.routeKeys);
+  assert.deepStrictEqual(rows.map(r => [r.overridden, r.by, r.overrides]), [[false, undefined, [2, 3]], [true, 1, []], [true, 1, []]]);
 });
 
 test('demo spl-payments extends spl-core: paths, API, Controller and Processors found across both', async () => {

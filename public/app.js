@@ -713,12 +713,13 @@ for (const [k, id] of [['folders', 'repo-state'], ['endpoints', 'ep-state'], ['e
 
 const repoBox = parts.find(p => p.key === 'repoScan');
 
-// ---- Base repository: the one a repository extends, remembered as { "url|PROJECT/repo": text typed } ----
+// ---- Base repositories: the ones a repository extends, in priority order, remembered as
+// { "url|PROJECT/repo": "spl-core, PROJ/spl-common" } (one row each on the page) ----
 
 const baseKey = r => `${$('conn-url').value.trim().replace(/\/+$/, '').toLowerCase()}|${Family.nameOf(r)}`;
 const baseTexts = () => store.json('bases') || {};
 function baseOf(r) {
-  return Family.parseRepo(baseTexts()[baseKey(r)], r.project);
+  return Family.parseRepos(baseTexts()[baseKey(r)], r.project);
 }
 const familyOf = r => Family.familyOf(r, baseOf);
 
@@ -736,29 +737,103 @@ function familyFor(where) {
 const levelIn = (family, where) => { const i = family.findIndex(r => Family.sameRepo(r, where)); return i < 0 ? family.length : i; };
 
 let baseShown = null;
+const ownRepo = () => ({ project: repoBox.$('project').value.trim(), repo: repoBox.$('repo').value.trim() });
+const baseInputs = () => [...$('base-list').querySelectorAll('.base-input')];
+const splitBases = text => String(text || '').split(',').map(t => t.trim()).filter(Boolean);
+// One row per base: the name (picked from the Excel list or typed), Move up / down (the first wins) and Remove.
+function baseItem(text) {
+  const d = document.createElement('div');
+  d.className = 'base-item';
+  d.innerHTML = '<input class="base-input" list="base-repos" autocomplete="off" placeholder="none; e.g. spl-core or PROJECT/spl-core" title="A repository this one extends. Whatever is not found here is looked up there; what both have, this one wins. With several bases, the one above wins.">' +
+    '<button type="button" class="file-remove base-up" title="Move up: looked up before the one above" aria-label="Move up">↑</button>' +
+    '<button type="button" class="file-remove base-down" title="Move down: looked up after the one below" aria-label="Move down">↓</button>' +
+    '<button type="button" class="file-remove base-del" title="Remove this base" aria-label="Remove this base">×</button>';
+  d.querySelector('input').value = text;
+  return d;
+}
+function drawBaseItems(texts) {
+  $('base-list').replaceChildren(...(texts.length ? texts : ['']).map(baseItem));
+}
+// Each row checked: a name, not the repository itself, not twice. Returns the good ones, as typed.
+function checkBases(own) {
+  const good = [], wrongs = [];
+  const inputs = baseInputs();
+  inputs.forEach((input, i) => {
+    const text = input.value.trim();
+    const b = text ? Family.parseRepo(text, own.project) : null;
+    const wrong = !text ? '' : text.includes(',') ? 'One repository per row.' : !b || !b.repo ? 'Type a repository, or PROJECT/repository.'
+      : Family.sameRepo(b, own) ? 'A repository can\'t be its own base.' : good.some(g => Family.sameRepo(g.repo, b)) ? `${b.repo} is there twice.` : '';
+    if (wrong) wrongs.push(wrong);
+    else if (text) good.push({ text, repo: b });
+    input.classList.toggle('bad', !!wrong);
+    input.setAttribute('aria-label', inputs.length > 1 ? `Base repository ${i + 1}` : 'Base repository');
+    const item = input.closest('.base-item');
+    item.querySelector('.base-up').disabled = i === 0;
+    item.querySelector('.base-down').disabled = i === inputs.length - 1;
+    item.querySelector('.base-up').hidden = item.querySelector('.base-down').hidden = inputs.length < 2;
+    item.querySelector('.base-del').hidden = inputs.length < 2 && !text;
+  });
+  return { good, wrongs };
+}
 function drawBase() {
-  const own = { project: repoBox.$('project').value.trim(), repo: repoBox.$('repo').value.trim() };
+  const own = ownRepo();
   if (baseShown !== baseKey(own)) {
     baseShown = baseKey(own);
-    $('base-repo').value = baseTexts()[baseShown] || '';
+    drawBaseItems(splitBases(baseTexts()[baseShown]));
   }
   const known = pickEntries.filter(e => sameUrl(e.baseUrl, $('conn-url').value) && e.project && e.repo && !Family.sameRepo(e, own));
   $('base-repos').innerHTML = [...new Set(known.map(e => (e.project === own.project ? e.repo : Family.nameOf(e))))].map(x => `<option value="${esc(x)}"></option>`).join('');
-  const text = $('base-repo').value.trim();
-  const base = Family.parseRepo(text, own.project);
-  const wrong = text && (!base || !base.repo ? 'Type a repository, or PROJECT/repository.' : Family.sameRepo(base, own) ? 'A repository can\'t be its own base.' : '');
-  $('base-scan-label').hidden = !text || !!wrong;
-  $('base-note').textContent = wrong || (text && own.repo ? familyOf(own).map(r => r.repo).join(' extends ') : '');
-  $('base-note').className = 'note' + (wrong ? ' error' : '');
+  const { good, wrongs } = checkBases(own);
+  const several = baseInputs().length > 1;
+  $('base-label').textContent = several ? 'Base repositories' : 'Base repository';
+  $('base-order').hidden = !several;
+  $('base-scan-label').hidden = !good.length;
+  $('base-scan-text').textContent = good.length > 1 ? 'Scan the bases first' : 'Scan the base first';
+  const family = good.length && own.repo ? familyOf(own) : [];
+  $('base-note').textContent = wrongs[0] || (family.length === 2 ? `${family[0].repo} extends ${family[1].repo}`
+    : family.length > 2 ? `Looked up in this order: ${family.map(r => r.repo).join(' → ')}` : '');
+  $('base-note').className = 'note' + (wrongs.length ? ' error' : '');
 }
-$('base-repo').addEventListener('input', () => {
+// The good rows are saved, in their order; a row with a problem is left out until it is right.
+function saveBases() {
   const all = baseTexts();
-  const own = { project: repoBox.$('project').value.trim(), repo: repoBox.$('repo').value.trim() };
-  const base = Family.parseRepo($('base-repo').value, own.project);
-  if (base && base.repo && !Family.sameRepo(base, own)) all[baseKey(own)] = $('base-repo').value.trim();
+  const own = ownRepo();
+  const { good } = checkBases(own);
+  if (good.length) all[baseKey(own)] = good.map(g => g.text).join(', ');
   else delete all[baseKey(own)];
   store.set('bases', JSON.stringify(all));
   drawBase();
+}
+$('base-list').addEventListener('input', saveBases);
+// Names pasted with commas: a row each.
+$('base-list').addEventListener('change', e => {
+  if (!e.target.matches('.base-input') || !e.target.value.includes(',')) return;
+  drawBaseItems(baseInputs().flatMap(i => splitBases(i.value)));
+  saveBases();
+});
+$('base-list').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const item = b.closest('.base-item');
+  if (b.matches('.base-del')) {
+    const next = item.nextElementSibling || item.previousElementSibling;
+    if (next) item.remove(); else item.querySelector('input').value = '';
+    saveBases();
+    (next || item).querySelector('input').focus();
+    return;
+  }
+  const other = b.matches('.base-up') ? item.previousElementSibling : item.nextElementSibling;
+  if (!other) return;
+  if (b.matches('.base-up')) other.before(item); else other.after(item);
+  saveBases();
+  const same = item.querySelector(b.matches('.base-up') ? '.base-up' : '.base-down');
+  (same.disabled ? item.querySelector('input') : same).focus();
+});
+$('base-add').addEventListener('click', () => {
+  const empty = baseInputs().find(i => !i.value.trim());
+  const input = empty || $('base-list').appendChild(baseItem('')).querySelector('input');
+  drawBase();
+  input.focus();
 });
 $('base-scan').checked = store.get('baseScan') !== 'no';
 $('base-scan').addEventListener('change', () => store.set('baseScan', $('base-scan').checked ? 'yes' : 'no'));
@@ -961,7 +1036,7 @@ async function scanRepository({ project, repo, folder }, conn, before, wait, pro
   // A fresh list for class lookups: this one when it is the whole repository, else fetched when needed.
   for (const k of finders.keys()) if (k.startsWith(finderKey(conn, project, repo, ''))) finders.delete(k);
   if (!folder) finders.set(finderKey(conn, project, repo, ''), Promise.resolve({ files, find: Loc.javaFinder(files), complete: !capped }));
-  const base = scan.parents.length ? ` Base: ${scan.parents.map(p => `${Family.nameOf(p)}, ${p.files.length} files`).join('; ')}.` : '';
+  const base = scan.parents.length ? ` Base: ${scan.parents.map(p => `${Family.nameOf(p)}, ${p.files.length} file${p.files.length === 1 ? '' : 's'}`).join('; ')}.` : '';
   setRepoStatus(wait ? `${before}reading the lists of ${where}…`
     : [...problems, `${fromCopy ? 'From the offline copy' : 'Scanned'} ${where}: ${files.length} file${files.length === 1 ? '' : 's'}${capped ? ` (stopped at ${MAX_REPO_FILES}; scan a folder with Path)` : ''}.${base}`].join(' '), capped || problems.length > 0);
   const lists = openScan(scan);
@@ -1302,11 +1377,13 @@ function levelTag(scan, r) {
   if (r.level) {
     const b = scan.family[r.level];
     return ` <span class="rf-tag base" title="From the base repository ${esc(Family.nameOf(b))}">${esc(b.repo)}</span>` +
-      (r.overridden ? ' <span class="pill over" title="A repository that extends it has its own: that one is used">overridden</span>' : '');
+      (r.overridden ? ` <span class="pill over" title="${esc(overriddenBy(scan, r))} has its own: that one is used">overridden</span>` : '');
   }
   return r.overrides && r.overrides.length ? ` <span class="rf-tag" title="Used instead of the one in the base repository">overrides ${esc(r.overrides.map(l => scan.family[l].repo).join(', '))}</span>` : '';
 }
-const levelText = (scan, r) => (r.level ? scan.family[r.level].repo + (r.overridden ? ' (overridden)' : '') : scan.repo);
+const levelText = (scan, r) => (r.level ? scan.family[r.level].repo + (r.overridden ? ` (overridden by ${overriddenBy(scan, r)})` : '') : scan.repo);
+// The repository whose row wins over an overridden one: one that extends it, or a base listed before it.
+function overriddenBy(scan, r) { const w = scan.family[r.by]; return w ? w.repo : 'A repository that extends it'; }
 
 // ---- Repository tab: the Path -> Endpoint mappings of the Java files under an "endpoint" folder ----
 

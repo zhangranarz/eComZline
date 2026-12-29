@@ -13,6 +13,8 @@ Try eComZline without a real Bitbucket: a pretend Bitbucket serves the sample Ro
 
 In **Repository**, pick `spl-payments`, type `spl-core` in **Base repository** and click **Pull from Bitbucket**. Routes lists two routes plus two from `spl-core`; `spl.validate` is in both, so the one of `spl-core` is *overridden*. In **eComm**, type `/spl/payments/submit` and click **Pull from Bitbucket**: 8 files are pulled, among them `core-routes.xml`, `core-beans.xml`, `SubmitApi` and `SubmitPaymentCommand` from `spl-core`. `limitCheck` is defined in `spl-core`, but its class `LimitProcessor` is in both: the one of `spl-payments` is shown.
 
+To try several bases: click **+ Add base** under `spl-core` and pick `enterprise-services`. The note says *Looked up in this order: spl-payments → spl-core → enterprise-services*; **↑** on the second row puts `enterprise-services` first. **Pull from Bitbucket** scans both bases before `spl-payments`.
+
 Its routes also use templates: `payNotice.vm` is in both repositories (that of `spl-payments` is used), `splFooter.vm` only in `spl-core`, and `gone.vm` nowhere, so it is reported as not found.
 
 ## Try the Repository tab

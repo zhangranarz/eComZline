@@ -175,12 +175,15 @@
       <form id="repo-form" class="card">
         <!-- URL / Project / Repository (and an optional Path to scan only part of it), built from #part-template -->
         <div id="repo-box"></div>
-        <!-- The repository this one extends, remembered per repository -->
+        <!-- The repositories this one extends, one row each in priority order, remembered per repository -->
         <div class="base-row">
-          <label for="base-repo">Base repository</label>
-          <input id="base-repo" list="base-repos" autocomplete="off" placeholder="none; e.g. spl-core or PROJECT/spl-core" title="The repository this one extends. Whatever is not found here is looked up there; what both have, this one wins.">
+          <span class="base-label"><span id="base-label">Base repository</span> <span id="base-order" class="note" hidden>(first wins)</span></span>
+          <div id="base-list" class="base-list" role="group" aria-labelledby="base-label"></div>
           <datalist id="base-repos"></datalist>
-          <label id="base-scan-label" class="check" hidden><input id="base-scan" type="checkbox" checked> Scan the base first</label>
+          <div class="base-more">
+            <button id="base-add" type="button" class="link" title="Another repository this one extends, picked from the Excel list or typed">+ Add base</button>
+            <label id="base-scan-label" class="check" hidden><input id="base-scan" type="checkbox" checked> <span id="base-scan-text">Scan the base first</span></label>
+          </div>
           <span id="base-note" class="note"></span>
         </div>
         <div class="actions">
