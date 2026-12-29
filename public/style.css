@@ -154,6 +154,7 @@ tr.overridden code, tr.overridden td { color: var(--muted); }
 .repo-file a { color: var(--text); text-decoration: none; }
 .nature { margin-left: 6px; padding: 0 6px; border-radius: 9px; background: var(--match); color: var(--text); font: 600 11px system-ui, sans-serif; }
 .in-list { margin-left: 6px; padding: 0 6px; border: 1px solid var(--border); border-radius: 9px; color: var(--muted); font: 11px system-ui, sans-serif; }
+.rf-tag.other-folder { white-space: nowrap; }
 .nature.by-code { background: var(--accent); color: var(--accent-text); }
 .in-list.not-camel { border-style: dashed; }
 .in-list.missed { border-color: var(--err); color: var(--err); font-weight: 600; }
