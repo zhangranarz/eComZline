@@ -947,17 +947,36 @@ async function listFiles({ project, repo, ref = '', folder = '' }, conn, onPage 
 // Finds classes anywhere in a repository: { files, find (see Loc.javaFinder), complete }. The file list is
 // fetched once and kept until that repository is scanned again; complete is false when it is cut
 // off or could not be fetched.
+// A list that failed or was cut off is kept too (asking again for every class would read it again each time, and
+// can hang the page): forgetIncomplete() drops those, at the next Pull.
 const finders = new Map();
 const finderKey = (conn, project, repo, ref) => [conn.baseUrl, conn.user, project, repo, ref || ''].join('|');
+// The file lists being read for class and template lookups: "PROJECT/repo" -> files so far. Shown next to "pulling…".
+const listing = new Map();
+function showListing() {
+  const text = listing.size ? `listing the files of ${[...listing].map(([name, n]) => `${name}${n ? ` (${n.toLocaleString()} so far)` : ''}`).join(', ')} to find it` : '';
+  for (const el of document.querySelectorAll('.rf-note.pulling')) el.textContent = text ? `pulling… ${text}` : 'pulling…';
+}
+const pullingNote = () => ` <span class="rf-note pulling">pulling…${listing.size ? ` listing the files of ${esc([...listing.keys()].join(', '))} to find it` : ''}</span>`;
 function classFinder(where, conn) {
   const key = finderKey(conn, where.project, where.repo, where.ref);
   if (!finders.has(key)) {
-    finders.set(key, listFiles({ ...where, folder: '' }, conn)
-      .then(r => ({ files: r.files, find: Loc.javaFinder(r.files), complete: !r.capped }))
-      .catch(() => { finders.delete(key); return { files: [], find: () => null, complete: false }; }));
+    const name = Family.nameOf(where);
+    listing.set(name, 0);
+    showListing();
+    const done = () => { listing.delete(name); showListing(); };
+    finders.set(key, keeping(listFiles({ ...where, folder: '' }, conn, n => { if (listing.has(name)) { listing.set(name, n); showListing(); } })
+      .then(r => { done(); return { files: r.files, find: Loc.javaFinder(r.files), complete: !r.capped }; })
+      .catch(() => { done(); return { files: [], find: () => null, complete: false, failed: true }; })));
   }
   return finders.get(key);
 }
+// Before a Pull: lists that failed or were cut off are read again when needed (those still being read are left).
+function forgetIncomplete() {
+  for (const cache of [finders, familyFinders]) for (const [k, p] of [...cache]) if (p.result && !p.result.complete) cache.delete(k);
+}
+// A promise that keeps its result, to tell later whether it is done and complete.
+const keeping = p => { const kept = p.then(r => { kept.result = r; return r; }); return kept; };
 
 // The same for a repository and its base(s): files and paths are named as in shared/family.js. loc: a pulled
 // file, whose branch is used for its repository.
@@ -967,12 +986,11 @@ async function familyFinder(family, conn, loc = null) {
   if (where.length === 1) return classFinder(where[0], conn);
   const key = where.map(w => finderKey(conn, w.project, w.repo, w.ref)).join(' ');
   if (!familyFinders.has(key)) {
-    familyFinders.set(key, Promise.all(where.map(w => classFinder(w, conn))).then(lists => {
+    // Kept also when not complete: merging and indexing large lists for every class can hang the page.
+    familyFinders.set(key, keeping(Promise.all(where.map(w => classFinder(w, conn))).then(lists => {
       const files = Family.mergeFiles(lists.map((l, i) => ({ ...family[i], files: l.files })));
-      const complete = lists.every(l => l.complete);
-      if (!complete) familyFinders.delete(key);
-      return { files, find: Loc.javaFinder(files), complete };
-    }));
+      return { files, find: Loc.javaFinder(files), complete: lists.every(l => l.complete) };
+    })));
   }
   return familyFinders.get(key);
 }
@@ -3415,6 +3433,7 @@ $('form').addEventListener('submit', async e => {
     return;
   }
   clearFilled(true);
+  forgetIncomplete();
   // An API but no Endpoint File: look it up in the Endpoint index first (stops if not one clear file).
   const epBox = parts.find(p => p.key === 'endpoint');
   let said = false;  // this Pull has shown a message: what comes later is added to it
@@ -3920,8 +3939,24 @@ async function loadProc(p, loc) {
   }
   p.file = res;
   p.state = res.error ? 'error' : 'ok';
-  drawRouteFlow();
-  if (view.panes.processor) drawPane('processor');
+  redrawFlowSoon('processor');
+}
+// Processor classes and templates arrive one by one: the Route flow (and their pane) is drawn again once for those that
+// arrive together, not for each.
+let flowRedraw = null;
+const flowPanes = new Set();
+function redrawFlowSoon(pane) {
+  flowPanes.add(pane);
+  if (flowRedraw) return;
+  const drawn = view;
+  flowRedraw = setTimeout(() => {
+    flowRedraw = null;
+    const panes = [...flowPanes];
+    flowPanes.clear();
+    if (view !== drawn || !view) return;
+    drawRouteFlow();
+    for (const k of panes) if (view.panes[k]) drawPane(k);
+  }, 120);
 }
 
 // The template of a velocity: or freemarker: step, pulled once: found by its name in the XML file's module, then in the
@@ -3941,8 +3976,11 @@ async function loadTemplate(t, loc) {
   const { templates } = view;
   const conn = connection();
   const family = view.family.some(r => Family.sameRepo(r, loc)) ? view.family : [{ project: loc.project, repo: loc.repo }];
-  const { files, complete } = await familyFinder(family, conn, loc);
-  const hit = Loc.templateFinder(files)(Family.nameFrom(family[0], loc, loc.path), t.resource);
+  const finder = await familyFinder(family, conn, loc);
+  const { files, complete } = finder;
+  // The index of the file names, made once per file list (not for every template).
+  finder.templates = finder.templates || Loc.templateFinder(files);
+  const hit = finder.templates(Family.nameFrom(family[0], loc, loc.path), t.resource);
   if (hit && hit.path) {
     const w = Family.locate(hit.path, family[0]);
     t.file = await fetchFile({ key: 'template', label: 'Template', url: w.path }, { ...conn, project: w.project, repo: w.repo, branch: Family.sameRepo(w, loc) ? loc.ref : '' }, conn);
@@ -3956,8 +3994,7 @@ async function loadTemplate(t, loc) {
   }
   t.state = t.error ? 'error' : 'ok';
   if (!view || view.templates !== templates) return;  // pulled again meanwhile
-  drawRouteFlow();
-  if (view.panes.template) drawPane('template');
+  redrawFlowSoon('template');
 }
 const templateTags = t => `${repoTag(t.file && t.file.loc)}${t.via === 'repo' ? ' <span class="rf-tag" title="In another module than the Route file">other module</span>' : t.via === 'name' ? ' <span class="rf-tag" title="Only the file name fits, the folder differs: check it is the right file">by name</span>' : ''}${t.versions && t.versions.length ? ` <span class="tpl-version" title="serviceVersionNumber in the template">service version ${versionHtml(t.versions)}</span>` : ''}`;
 
@@ -4046,7 +4083,7 @@ function drawRouteFlow() {
     if (!refs.has(uri) || refs.get(uri).missing) refs.set(uri, { uri, kind: 'bean', from: s, hit: { ...def, p }, missing: p.state === 'error' || p.state === 'nopath' });
     if (p.pane) return (methodLink || ` <a href="#" class="rf-link" data-pane="${p.pane}" data-line="1">→ ${esc(p.simple)}</a>`) + profile(def) + others;
     if (p.path && !view.rowProcs.includes(p)) view.rowProcs.push(p);
-    const state = p.state === 'loading' ? ' <span class="rf-note">pulling…</span>'
+    const state = p.state === 'loading' ? pullingNote()
       : p.state === 'error' ? ` <span class="rf-note bad">${esc(p.file.error)}</span>`
       : p.state === 'nopath' ? ' <span class="rf-note bad">can\'t tell where its Java file is</span>' : '';
     return `${methodLink} <a href="#" class="rf-proc" data-proc="${esc(p.key)}" title="${esc(p.cls)}">→ class ${esc(p.simple)}</a>${repoTag(p.file && p.file.loc)}${p.path && Country.ofFolder(plainPath(p.path), countryCodes()) ? ` ${folderTag(plainPath(p.path), view.flowCountry)}` : ''}${def.byName || p.via === 'name' ? ' <span class="rf-tag" title="Matched by class name only: check it is the right class">by name</span>' : ''}${profile(def)}${state}${others}${logicHtml(p, r.method || 'process')}`;
@@ -4061,7 +4098,7 @@ function drawRouteFlow() {
     if (!refs.has(uri) || (refs.get(uri).missing && t.state !== 'error')) refs.set(uri, { uri, kind: 'template', from: s, hit: t, missing: t.state === 'error' });
     if (!view.rowTemplates.includes(t)) view.rowTemplates.push(t);
     return t.state === 'error' ? ` <span class="rf-note bad">template not found: ${esc(t.error)}</span>`
-      : ` <a href="#" class="rf-tpl" data-tpl="${esc(t.key)}" title="${esc(t.file && t.file.loc ? t.file.loc.path : t.resource)}">→ template ${esc(t.name)}</a>${templateTags(t)}${t.state === 'loading' ? ' <span class="rf-note">pulling…</span>' : ''}`;
+      : ` <a href="#" class="rf-tpl" data-tpl="${esc(t.key)}" title="${esc(t.file && t.file.loc ? t.file.loc.path : t.resource)}">→ template ${esc(t.name)}</a>${templateTags(t)}${t.state === 'loading' ? pullingNote() : ''}`;
   };
   const stepHtml = s => {
     steps++;
@@ -4208,7 +4245,7 @@ function referenceCheck(refs, at, how) {
       // The bean: its <bean> definition, its class, and whether the class's Java file was pulled.
       const p = h && h.p;
       const file = !p ? '' : p.state === 'ok' ? ` <span class="rf-tag">${esc(p.path.split('/').pop())}</span>${repoTag(p.file && p.file.loc)}`
-        : p.state === 'loading' ? ' <span class="rf-note">pulling…</span>'
+        : p.state === 'loading' ? pullingNote()
         : p.state === 'pane' ? ` <span class="rf-tag">${esc(p.pane)}</span>`
         : p.state === 'error' ? ` <span class="rf-note bad">Java file not found: ${esc(p.path)}</span>`
         : ' <span class="rf-note bad">can\'t tell where its Java file is</span>';
