@@ -58,7 +58,9 @@ Instead of typing Bitbucket details, keep them in an Excel sheet. The first shee
 One row per repository. An empty **Bitbucket URL** or **Project key** cell means "same as the row above", so you only need to write them once (merged cells work too). **Download** in Settings gives you a template CSV to start from.
 
 1. In the **⚙ Settings** tab, click **Load** and choose the `.xlsx` (or `.csv`) file. It is read in your browser only, and remembered there until you click **Forget**. The **Bitbucket URL** is filled in from it (a dropdown if the sheet has several; **Other URL…** to type one).
-2. In the **eComm Trace** tab, type the **API** path and fill in the **Endpoint**, **Route**, **APIController** and **Command** boxes. They sit in one **Files** section that you can **Hide** (and **Expand** again) from its heading, remembered in the browser; hidden, the heading lists the files filled in, and Pull opens it again if a file is missing. All have URL, Project and Repository. The Endpoint and Command boxes have one Path and one **File** + Extension; the APIController box has a row each for **API File** and **Controller File**, and the Route box for **Endpoint File** and **Reference File**, each with its own **Path**, File and Extension (`.xml` by default):
+2. The **eComm Trace** tab has two tabs of its own, as the Repository tab does: **Source** (tray icon), with the API, the Files and the **Pull from Bitbucket** button, and **Results** (layers icon): a line with what was traced and how the Pull went (`/payments/submit · Pulled 5 files.`), the number of files on its tab, then the result tabs (Process, Route, Endpoint, APIController). A Pull that brings results opens **Results**; Log in, and **Trace** in the Repository tab, open **Source**.
+
+   In **Source**, type the **API** path and fill in the **Endpoint**, **Route**, **APIController** and **Command** boxes. They sit in one **Files** section that you can **Hide** (and **Expand** again) from its heading, remembered in the browser; hidden, the heading lists the files filled in, and Pull opens it again if a file is missing. All have URL, Project and Repository. The Endpoint and Command boxes have one Path and one **File** + Extension; the APIController box has a row each for **API File** and **Controller File**, and the Route box for **Endpoint File** and **Reference File**, each with its own **Path**, File and Extension (`.xml` by default):
 
    | Part | Input |
    |---|---|
@@ -74,7 +76,7 @@ One row per repository. An empty **Bitbucket URL** or **Project key** cell means
    The **Command** box can stay empty when the Controller method carries `@CommandHandler(command = "…")` or `@MultipartHandler(handler = "…")`: the Command file is then found and pulled by itself, and the box is filled in with it (see below).
 
    No branch is added, so Bitbucket uses the repository's default branch. To pull another branch, add `?at=<branch>` to the end yourself. A file with no name is skipped.
-4. Click **Pull from Bitbucket** (or press Enter).
+4. Click **Pull from Bitbucket** (or press Enter): the results open in **Results**.
 
 Old `.xls` files aren't supported. In Excel, use *File > Save As > Excel Workbook (.xlsx)* or CSV.
 

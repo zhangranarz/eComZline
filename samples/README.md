@@ -7,6 +7,7 @@ Try eComZline without a real Bitbucket: a pretend Bitbucket serves the sample Ro
 1. In one window: `python tools/mock_bitbucket.py` (or your own `python.exe` with the full path). It listens on http://127.0.0.1:5199.
 2. In another: start eComZline as usual (`start.cmd`, or `python server.py --open`).
 3. **⚙ Settings**: click **Load** and choose `samples/demo-list.csv`, or type URL `http://127.0.0.1:5199`. Use any user ID and any password (the password `wrong` shows a failed login). Click **Log in**.
+4. In **eComm Trace**, the API and Files are under **Source**; after **Pull from Bitbucket** the results open under **Results** (its tab shows the number of files pulled). Click **Source** to change the files and pull again.
 
 ## Try a repository with a base
 

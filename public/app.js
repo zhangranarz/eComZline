@@ -136,6 +136,7 @@ $('conn').addEventListener('submit', async e => {
     loggedIn = true;
     setConnStatus('');
     showTab('api');
+    showTraceTab('pull');
     $('go').focus();
   } catch (err) {
     loggedIn = false;
@@ -772,6 +773,38 @@ function setRepoStatus(text, isError = false) {
     $(id).className = isError ? 'error' : '';
   }
   $('pulled-status').hidden = !text;
+}
+
+// ---- The eComm Trace tab's own tabs, as in the Repository tab: Source (pull: the API, the Files, Pull from Bitbucket) and
+// Results (pulled) ----
+const TRACE_TABS = ['pull', 'pulled'];
+function showTraceTab(name, focus = false) {
+  if (!TRACE_TABS.includes(name)) name = 'pull';
+  for (const k of TRACE_TABS) {
+    $('ttab-' + k).setAttribute('aria-selected', String(k === name));
+    $('ttab-' + k).tabIndex = k === name ? 0 : -1;
+  }
+  for (const el of document.querySelectorAll('#panel-api .trace-tab')) el.hidden = el.dataset.ttab !== name;
+  if (focus) $('ttab-' + name).focus();
+}
+$('panel-api').addEventListener('click', e => {
+  const b = e.target.closest('[data-ttab]:not(.trace-tab)');
+  if (b) showTraceTab(b.dataset.ttab, b.matches('.subtab'));
+});
+$('trace-tabs').addEventListener('keydown', e => {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  e.preventDefault();
+  const now = TRACE_TABS.findIndex(k => $('ttab-' + k).getAttribute('aria-selected') === 'true');
+  showTraceTab(TRACE_TABS[(now + 1) % TRACE_TABS.length], true);
+});
+// Results: what was traced and how the Pull went (its status), and the number of files on its tab.
+function setPulled(api, text, isError, files) {
+  $('trace-none').hidden = !!text;
+  $('trace-pulled-status').hidden = !text;
+  $('trace-pulled-status').innerHTML = text ? `${api ? `<code>${esc(api)}</code> · ` : ''}${esc(text)}` : '';
+  $('trace-pulled-status').className = isError ? 'error' : '';
+  $('ttab-pulled-count').textContent = files || '';
+  $('ttab-pulled-count').hidden = !files;
 }
 
 // ---- The Repository tab's own tabs: Source (pull) and Results (pulled) ----
@@ -1861,6 +1894,7 @@ $('ep-table').addEventListener('click', e => {
   const w = Family.locate(r.file, repoScan);
   fillEndpointBox(w.project, w.repo, w.path, repoScan);
   showTab('api');
+  showTraceTab('pull');
   $('files-section').open = true;
   setStatus(`Endpoint ${r.cls}.${r.method}() and path ${r.path} filled in. Add the other files if needed, then Pull from Bitbucket.`);
 });
@@ -3376,6 +3410,9 @@ $('form').addEventListener('submit', async e => {
     setStatus(copyNote(all) + (failed.length
       ? `Pulled ${ok.length} of ${all.length} files. ${failed.map(r => `${r.label}: ${r.error}`).join(' ')}`
       : `Pulled ${ok.length} file${ok.length === 1 ? '' : 's'}.`), failed.length > 0);
+    // The results are in Results: it opens (Source keeps the status and how the files were found).
+    setPulled($('api').value.trim(), $('status').textContent, failed.length > 0 || !all.length, ok.length);
+    if (all.length) showTraceTab('pulled');
   } finally {
     $('go').disabled = false;
   }
